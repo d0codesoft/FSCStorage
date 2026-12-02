@@ -12,14 +12,14 @@ using FscStorage.Security;
 
 if (args.Length == 0)
 {
-    Console.Error.WriteLine("Usage: TransferVerification <published-server-executable> [--p1|--p2|--p3|--verify]. Optional: --counters <dotnet-counters-executable>. Omit the mode only for the legacy baseline.");
+    Console.Error.WriteLine("Usage: TransferVerification <published-server-executable> [--p1|--p2|--p3|--health|--verify|--proxy-quick|--ui-smoke-hold]. Optional: --counters <dotnet-counters-executable>. Omit the mode only for the legacy baseline.");
     Environment.ExitCode = 2;
     return;
 }
 
-using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(args.Contains("--ui-smoke-hold") ? 10 : 8));
 var cancellationToken = timeout.Token;
-var prefix = args.Contains("--verify") ? "fsc-transfer-verification-" : args.Contains("--p3") ? "fsc-transfer-p3-" : args.Contains("--p2") ? "fsc-transfer-p2-" : args.Contains("--p1") ? "fsc-transfer-p1-" : "fsc-transfer-baseline-";
+var prefix = args.Contains("--ui-smoke-hold") ? "fsc-transfer-ui-" : args.Contains("--proxy-quick") ? "fsc-transfer-proxy-" : args.Contains("--health") ? "fsc-transfer-health-" : args.Contains("--verify") ? "fsc-transfer-verification-" : args.Contains("--p3") ? "fsc-transfer-p3-" : args.Contains("--p2") ? "fsc-transfer-p2-" : args.Contains("--p1") ? "fsc-transfer-p1-" : "fsc-transfer-baseline-";
 var root = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N"));
 if (OperatingSystem.IsWindows())
 {
@@ -54,7 +54,7 @@ var configPath = Path.Combine(root, "appsettings.json");
 var configuration = new
 {
     Paths = new { BasePath = storageRoot, LogsPath = "{Root}/logs", DataPath = "{Root}/data", TempPath = "{Root}/temp" },
-    ForwardedHeaders = new { Enabled = false },
+    ForwardedHeaders = new { Enabled = args.Contains("--proxy-quick"), KnownProxies = new[] { "127.0.0.1", "::1" } },
     Kestrel = new { Endpoints = new
     {
         Http = new { Url = $"http://127.0.0.1:{httpPort}" },
@@ -75,6 +75,15 @@ start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
 start.Environment["DOTNET_ENVIRONMENT"] = "Production";
 start.Environment["ASPNETCORE_TEMP"] = Path.Combine(root, "aspnet-temp");
 Directory.CreateDirectory(start.Environment["ASPNETCORE_TEMP"]!);
+var binaryFiles = new List<object>();
+foreach (var path in new[] { executable, Path.ChangeExtension(executable, ".dll"), Path.ChangeExtension(executable, ".deps.json"), Path.ChangeExtension(executable, ".runtimeconfig.json") }.Where(File.Exists))
+{
+    await using var input = File.OpenRead(path);
+    binaryFiles.Add(new { file = Path.GetFileName(path), sha256 = Convert.ToHexString(await SHA256.HashDataAsync(input, cancellationToken)), bytes = input.Length, lastWriteUtc = File.GetLastWriteTimeUtc(path) });
+}
+var versionPath = File.Exists(Path.ChangeExtension(executable, ".dll")) ? Path.ChangeExtension(executable, ".dll") : executable;
+var binaryVersion = FileVersionInfo.GetVersionInfo(versionPath);
+await File.WriteAllTextAsync(Path.Combine(root, "server-binary.json"), JsonSerializer.Serialize(new { capturedUtc = DateTime.UtcNow, fileVersion = binaryVersion.FileVersion, productVersion = binaryVersion.ProductVersion, files = binaryFiles }, new JsonSerializerOptions { WriteIndented = true }), cancellationToken);
 using var process = Process.Start(start) ?? throw new InvalidOperationException("Server did not start.");
 var stdout = process.StandardOutput.ReadToEndAsync();
 var stderr = process.StandardError.ReadToEndAsync();
@@ -85,7 +94,10 @@ using var handler = new HttpClientHandler
     ServerCertificateCustomValidationCallback = (_, actual, _, _) => actual?.GetCertHashString(HashAlgorithmName.SHA256) == hash
 };
 RuntimeCounterSession? runtimeCounters = null;
-using var client = new HttpClient(handler) { BaseAddress = new Uri($"https://localhost:{httpsPort}/"), Timeout = TimeSpan.FromMinutes(3) };
+NginxProxySession? proxy = null;
+HttpClient? proxyClient = null;
+using var directClient = new HttpClient(handler) { BaseAddress = new Uri($"https://localhost:{httpsPort}/"), Timeout = TimeSpan.FromMinutes(3) };
+var client = directClient;
 try
 {
     var counterIndex = Array.IndexOf(args, "--counters");
@@ -109,6 +121,23 @@ try
     Require(ready, "Server readiness");
     using (var plain = await client.GetAsync($"http://127.0.0.1:{httpPort}/auth/me", cancellationToken))
         Require(plain.StatusCode == HttpStatusCode.BadRequest, "HTTP must be rejected");
+    if (args.Contains("--proxy-quick"))
+    {
+        var index = Array.IndexOf(args, "--nginx");
+        if (index < 0 || index + 1 >= args.Length) throw new ArgumentException("--proxy-quick requires --nginx <portable-nginx-executable>.");
+        proxy = await NginxProxySession.StartAsync(args[index + 1], client.BaseAddress!, certificate, rsa, root, cancellationToken);
+        proxyClient = new HttpClient(handler, disposeHandler: false) { BaseAddress = proxy.Address, Timeout = TimeSpan.FromMinutes(3) };
+        client = proxyClient;
+        var proxyReady = false;
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            proxy.EnsureRunning();
+            try { using var probe = await client.GetAsync("auth/me", cancellationToken); if (probe.StatusCode == HttpStatusCode.Unauthorized) { proxyReady = true; break; } }
+            catch (HttpRequestException) { }
+            await Task.Delay(100, cancellationToken);
+        }
+        Require(proxyReady, "Verified TLS Nginx upstream readiness");
+    }
     using var credentials = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(storageRoot, "admin.conf"), cancellationToken));
     var login = credentials.RootElement.GetProperty("Name").GetString()!;
     var password = credentials.RootElement.GetProperty("Password").GetString()!;
@@ -125,6 +154,28 @@ try
     client.DefaultRequestHeaders.Add("X-Api-Key", key);
     client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantGuid.ToString());
 
+    if (args.Contains("--ui-smoke-hold"))
+    {
+        var cookiePath = Path.Combine(root, "browser-storage-state.json");
+        var cookies = handler.CookieContainer.GetCookies(client.BaseAddress!).Cast<Cookie>().Select(cookie => new
+        { name = cookie.Name, value = cookie.Value, domain = cookie.Domain, path = cookie.Path, httpOnly = cookie.HttpOnly, secure = cookie.Secure, sameSite = "Strict" }).ToArray();
+        await using (var state = SecretFilePermissions.CreateNewFile(cookiePath))
+            await JsonSerializer.SerializeAsync(state, new { cookies, origins = Array.Empty<object>() }, cancellationToken: cancellationToken);
+        var stopPath = Path.Combine(root, "stop-ui.flag");
+        await File.WriteAllTextAsync(Path.Combine(root, "ui-fixture.json"), JsonSerializer.Serialize(new { baseUrl = client.BaseAddress!.ToString(), cookieFile = cookiePath, stopFile = stopPath }));
+        Console.WriteLine("UI_FIXTURE_MANIFEST=" + Path.Combine(root, "ui-fixture.json"));
+        Console.WriteLine("UI_FIXTURE_URL=" + client.BaseAddress);
+        Console.WriteLine("UI_FIXTURE_STATE=" + cookiePath);
+        Console.WriteLine("UI_FIXTURE_STOP=" + stopPath);
+        var hold = Stopwatch.StartNew();
+        while (hold.Elapsed < TimeSpan.FromMinutes(8) && !File.Exists(stopPath)) await Task.Delay(500, cancellationToken);
+        return;
+    }
+    if (args.Contains("--proxy-quick"))
+    {
+        await NetworkVerification.RunProxyAsync(client, key, tenantGuid, hash, root, proxy!, cancellationToken);
+        return;
+    }
     if (args.Contains("--p1"))
     {
         await NetworkVerification.RunP1Async(client, key, tenantId, tenantGuid, hash, root, storageRoot, process, cancellationToken);
@@ -138,6 +189,11 @@ try
     if (args.Contains("--p3"))
     {
         await NetworkVerification.RunP1Async(client, key, tenantId, tenantGuid, hash, root, storageRoot, process, cancellationToken, atomicSettings: true);
+        return;
+    }
+    if (args.Contains("--health"))
+    {
+        await NetworkVerification.RunHealthAsync(client, key, tenantGuid, hash, root, cancellationToken);
         return;
     }
     if (args.Contains("--verify"))
@@ -197,6 +253,8 @@ try
 }
 finally
 {
+    proxyClient?.Dispose();
+    if (proxy is not null) await proxy.DisposeAsync();
     if (!process.HasExited) process.Kill(entireProcessTree: true);
     await process.WaitForExitAsync();
     await File.WriteAllTextAsync(Path.Combine(root, "stdout.log"), await stdout);

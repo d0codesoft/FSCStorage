@@ -11,6 +11,7 @@ internal sealed class VerifiedMultipartReadStream(IReadOnlyList<MultipartUploadP
     private FileStream? _source;
     private IncrementalHash? _hash;
     private long _partBytes;
+    internal long BytesRead { get; private set; }
     public override bool CanRead => true;
     public override bool CanSeek => false;
     public override bool CanWrite => false;
@@ -51,6 +52,7 @@ internal sealed class VerifiedMultipartReadStream(IReadOnlyList<MultipartUploadP
             if (read > remaining) throw new InvalidDataException("A multipart part exceeds its registered size.");
             _hash!.AppendData(buffer.Span[..read]);
             _partBytes += read;
+            BytesRead = read > long.MaxValue - BytesRead ? long.MaxValue : BytesRead + read;
             return read;
         }
         return 0;

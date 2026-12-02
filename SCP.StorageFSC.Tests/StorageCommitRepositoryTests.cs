@@ -16,6 +16,39 @@ public sealed class StorageCommitRepositoryTests : IDisposable
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"fsc-storage-commit-{Guid.NewGuid():N}.db");
 
     [Fact]
+    public async Task CommitAndDelete_UpdateLogicalTenantUsageWithinTheirTransactions()
+    {
+        var tenant = await InitializeAsync();
+        var repository = Repository();
+        var first = await repository.CommitAsync(Candidate(), Link(tenant, "document"), null, TestContext.Current.CancellationToken);
+        Assert.Equal(5, await UsageAsync(tenant));
+        var duplicate = await repository.CommitAsync(Candidate(), Link(tenant), null, TestContext.Current.CancellationToken);
+        Assert.Equal(10, await UsageAsync(tenant));
+        await repository.CommitAsync(Candidate(), Link(tenant, "document"), null, TestContext.Current.CancellationToken);
+        Assert.Equal(10, await UsageAsync(tenant));
+        var replacement = Candidate('B'); replacement.FileSize = 7;
+        await repository.CommitAsync(replacement, Link(tenant, "document"), null, TestContext.Current.CancellationToken);
+        Assert.Equal(12, await UsageAsync(tenant));
+        await repository.DeleteTenantFileAsync(tenant, duplicate.TenantFile!.FileGuid, TestContext.Current.CancellationToken);
+        Assert.Equal(7, await UsageAsync(tenant));
+        var uploadId = await SessionAsync(tenant, MultipartUploadStatus.Completing, fileSize: 9);
+        var multipart = Candidate('C'); multipart.FileSize = 9;
+        var multipartLink = Link(tenant); multipartLink.FileGuid = uploadId;
+        await repository.CommitAsync(multipart, multipartLink, uploadId, TestContext.Current.CancellationToken);
+        Assert.Equal(16, await UsageAsync(tenant));
+        using (var connection = Open())
+            await connection.ExecuteAsync("CREATE TRIGGER reject_usage BEFORE UPDATE OF total_size_bytes ON tenants BEGIN SELECT RAISE(ABORT,'injected usage failure'); END;");
+        await Assert.ThrowsAsync<RepositoryException>(() => repository.CommitAsync(Candidate('D'), Link(tenant), null, TestContext.Current.CancellationToken));
+        Assert.Equal(16, await UsageAsync(tenant));
+        Assert.Null(await repository.FindBySha256Async(new string('D', 64), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<RepositoryException>(() => repository.DeleteTenantFileAsync(tenant, first.TenantFile!.FileGuid, TestContext.Current.CancellationToken));
+        Assert.Equal(16, await UsageAsync(tenant));
+        Assert.NotNull(await new TenantFileRepository(new Factory(_path)).GetByTenantAndFileGuidAsync(tenant, first.TenantFile!.FileGuid, TestContext.Current.CancellationToken));
+    }
+
+    private async Task<long> UsageAsync(Guid tenant) => (await new TenantRepository(new Factory(_path)).GetByIdAsync(tenant, TestContext.Current.CancellationToken))!.TotalSizeBytes;
+
+    [Fact]
     public async Task Commit_ExternalKeySameContentPreservesOneReferenceAndStableFileGuid()
     {
         var tenant = await InitializeAsync();
@@ -98,7 +131,7 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         var tenant = await InitializeAsync();
         using (var connection = Open())
             await connection.ExecuteAsync(inactive ? "UPDATE tenants SET is_active=0 WHERE id=@Id;" : "DELETE FROM tenants WHERE id=@Id;", new { Id = tenant });
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Repository().CommitAsync(Candidate(), Link(tenant), null, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<StorageTenantUnavailableException>(() => Repository().CommitAsync(Candidate(), Link(tenant), null, TestContext.Current.CancellationToken));
         Assert.Empty(await Repository().GetAllStoredAsync(TestContext.Current.CancellationToken));
     }
 
@@ -159,7 +192,7 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         var owner = await TenantAsync();
         var uploadId = await SessionAsync(owner, MultipartUploadStatus.Completing);
         var link = Link(tenant); link.FileGuid = uploadId;
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Repository().CommitAsync(Candidate(), link, uploadId, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<StorageTenantUnavailableException>(() => Repository().CommitAsync(Candidate(), link, uploadId, TestContext.Current.CancellationToken));
         Assert.Empty(await Repository().GetAllStoredAsync(TestContext.Current.CancellationToken));
     }
 
@@ -267,12 +300,12 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         await new TenantRepository(new Factory(_path)).InsertAsync(tenant, TestContext.Current.CancellationToken);
         return tenant.Id;
     }
-    private async Task<Guid> SessionAsync(Guid tenant, MultipartUploadStatus status, Guid? storedId = null)
+    private async Task<Guid> SessionAsync(Guid tenant, MultipartUploadStatus status, Guid? storedId = null, long fileSize = 5)
     {
         var session = new MultipartUploadSession
         {
             UploadId = Guid.CreateVersion7(), TenantId = tenant, OriginalFileName = "file.bin", NormalizedFileName = "file.bin", Extension = ".bin",
-            TotalFileSize = 5, PartSize = 5, TotalParts = 1, Status = status, StorageProvider = "Disk", TempStoragePrefix = "unused", StoredFileId = storedId,
+            TotalFileSize = fileSize, PartSize = fileSize, TotalParts = 1, Status = status, StorageProvider = "Disk", TempStoragePrefix = "unused", StoredFileId = storedId,
             FinalChecksumSha256 = storedId.HasValue ? new string('A', 64) : null
         };
         await new MultipartUploadSessionRepository(new Factory(_path)).InsertAsync(session, TestContext.Current.CancellationToken);

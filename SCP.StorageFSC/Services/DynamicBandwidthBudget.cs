@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using System.Threading.Channels;
 
 namespace SCP.StorageFSC.Services;
 
@@ -19,6 +20,8 @@ internal sealed class DynamicBandwidthBudget : IAsyncDisposable
     private readonly ITimer _timer;
     private readonly LinkedList<Waiter> _waiting = new();
     private readonly Histogram<double> _duration;
+    private readonly Channel<double> _measurements = Channel.CreateBounded<double>(1024);
+    private long _telemetryFailures, _droppedMeasurements;
     private readonly KeyValuePair<string, object?> _tag;
     private long _rate, _capacity, _timestamp;
     private decimal _tokens;
@@ -206,12 +209,32 @@ internal sealed class DynamicBandwidthBudget : IAsyncDisposable
         PublishWaits(waits);
     }
 
-    // MeterListener callbacks execute synchronously and may inspect this limiter from another
-    // thread. Publish only after BOTH admission and budget locks have been released.
+    // Only queue bounded telemetry here. A diagnostic listener must never execute on a timer,
+    // reservation, cancellation or settings-publication path, even outside their locks.
     internal void PublishWaits(List<double>? waits)
     {
         if (waits is null) return;
-        foreach (var duration in waits) _duration.Record(duration, _tag);
+        foreach (var duration in waits)
+            if (!_measurements.Writer.TryWrite(duration)) Increment(ref _droppedMeasurements);
+    }
+
+    internal long TelemetryFailures => Interlocked.Read(ref _telemetryFailures);
+    internal long DroppedMeasurements => Interlocked.Read(ref _droppedMeasurements);
+
+    internal void FlushMeasurements()
+    {
+        for (var count = 0; count < 1024 && _measurements.Reader.TryRead(out var duration); count++)
+        {
+            try { _duration.Record(duration, _tag); }
+            catch (Exception) { Increment(ref _telemetryFailures); }
+        }
+    }
+
+    private static void Increment(ref long value)
+    {
+        long previous;
+        do { previous = Interlocked.Read(ref value); }
+        while (Interlocked.CompareExchange(ref value, FileTransferLimiter.Add(previous, 1), previous) != previous);
     }
 
     private sealed class Waiter(DynamicBandwidthBudget owner, int maximumBytes, CancellationToken cancellationToken, long timestamp)

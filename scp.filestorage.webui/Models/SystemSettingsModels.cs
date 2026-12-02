@@ -40,6 +40,7 @@ public sealed record FileTransferSettingsConstraintsModel
     public int MinRetentionDays { get; init; }
     public int MaxRetentionDays { get; init; }
     public long MaxDelayMilliseconds { get; init; }
+    public long MinCleanupIntervalMilliseconds { get; init; }
     public string[] LogLevels { get; init; } = [];
 }
 
@@ -115,8 +116,8 @@ public sealed class FileTransferSettingsEditorModel
         { error = $"Retention must be between {c.MinRetentionDays} and {c.MaxRetentionDays} days."; return false; }
         if (!ValidDelay(Values.CleanupInitialDelay, c.MaxDelayMilliseconds, out var initial) ||
             !ValidDelay(Values.CleanupInterval, c.MaxDelayMilliseconds, out var interval) ||
-            Values.CleanupEnabled && interval == TimeSpan.Zero)
-        { error = "Enter valid cleanup durations within the server limit. The interval must be positive when cleanup is enabled."; return false; }
+            Values.CleanupEnabled && interval.Ticks < (decimal)c.MinCleanupIntervalMilliseconds * TimeSpan.TicksPerMillisecond)
+        { error = $"Enter valid cleanup durations within the server limit. The enabled cleanup interval must be at least {c.MinCleanupIntervalMilliseconds} milliseconds."; return false; }
         var logLevel = c.LogLevels.FirstOrDefault(level => level.Equals(Values.LogLevelDefault, StringComparison.OrdinalIgnoreCase));
         if (logLevel is null) { error = "Select a supported log level."; return false; }
         var snapshot = Values with

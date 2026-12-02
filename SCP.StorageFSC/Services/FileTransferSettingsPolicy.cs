@@ -30,8 +30,8 @@ public static class FileTransferSettingsPolicy
             throw new ArgumentException("Retention periods must be between 1 and 365000 days.");
         var initial = ParseDelay(settings.CleanupInitialDelay, nameof(settings.CleanupInitialDelay));
         var interval = ParseDelay(settings.CleanupInterval, nameof(settings.CleanupInterval));
-        if (settings.CleanupEnabled && interval == TimeSpan.Zero)
-            throw new ArgumentException("Cleanup interval must be greater than zero when cleanup is enabled.");
+        if (settings.CleanupEnabled && interval < TimeSpan.FromMilliseconds(Constraints.MinCleanupIntervalMilliseconds))
+            throw new ArgumentException($"Cleanup interval must be at least {Constraints.MinCleanupIntervalMilliseconds} millisecond when cleanup is enabled.");
         if (!Enum.TryParse<LogEventLevel>(settings.LogLevelDefault, true, out var level) || !Enum.IsDefined(level))
             throw new ArgumentException("A defined log level is required.");
         return settings with

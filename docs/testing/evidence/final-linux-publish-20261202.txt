@@ -1,0 +1,8 @@
+  Determining projects to restore...
+  Restored E:\project_net\FSCStorage\SCP.StorageFSC\scp.filestorage.csproj (in 63 ms).
+  1 of 2 projects are up-to-date for restore.
+  scp.filestorage.webui -> E:\project_net\FSCStorage\bin\Release\net11.0\scp.filestorage.webui.dll
+  scp.filestorage.webui (Blazor output) -> E:\project_net\FSCStorage\bin\Release\net11.0\wwwroot
+  scp.filestorage -> E:\project_net\FSCStorage\bin\Release\net11.0\linux-x64\scp.filestorage.dll
+  Optimizing assemblies for size may change the behavior of the app. Be sure to test after publishing. See: https://aka.ms/dotnet-illink
+  scp.filestorage -> E:\project_net\FSCStorage\publish\linux-x64\

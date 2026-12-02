@@ -1,0 +1,10 @@
+{
+  "CapturedUtc": "2026-12-02T08:58:13.9691577Z",
+  "DllSha256": "530703EE7764E939C0170179178FD53384BE749536728FC33053D5967EF0F5CE",
+  "ExeSha256": "793CD5BF28D49637E0BA7DD90A3B600B596DD4BA679CB6BE22EAFA9879EE093A",
+  "FileVersion": "1.0.1.0",
+  "ProductVersion": "1.0.1+ef86b6eb759214131a82d1cfa79e53db4ecd24d8",
+  "DllLastWriteUtc": "2026-12-02T08:47:16.1729514Z",
+  "SourceBaseCommit": "ef86b6eb759214131a82d1cfa79e53db4ecd24d8",
+  "Note": "P4 working-tree publish based on source commit; DLL SHA256 uniquely identifies the executed server. Captured before any subsequent Windows republish."
+}

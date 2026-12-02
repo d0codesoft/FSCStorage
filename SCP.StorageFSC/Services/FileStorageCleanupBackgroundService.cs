@@ -9,15 +9,18 @@ namespace scp.filestorage.Services
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly SystemSettingsRuntimeOptions _runtimeOptions;
         private readonly ILogger<FileStorageCleanupBackgroundService> _logger;
+        private readonly TimeProvider _timeProvider;
 
         public FileStorageCleanupBackgroundService(
             IServiceScopeFactory scopeFactory,
             SystemSettingsRuntimeOptions runtimeOptions,
-            ILogger<FileStorageCleanupBackgroundService> logger)
+            ILogger<FileStorageCleanupBackgroundService> logger,
+            TimeProvider? timeProvider = null)
         {
             _scopeFactory = scopeFactory;
             _runtimeOptions = runtimeOptions;
             _logger = logger;
+            _timeProvider = timeProvider ?? TimeProvider.System;
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -26,13 +29,13 @@ namespace scp.filestorage.Services
             {
                 var initialDelay = NormalizeDelay(_runtimeOptions.Cleanup.InitialDelay, TimeSpan.Zero);
                 if (initialDelay > TimeSpan.Zero)
-                    await Task.Delay(initialDelay, stoppingToken);
+                    await Task.Delay(initialDelay, _timeProvider, stoppingToken);
 
                 while (!stoppingToken.IsCancellationRequested)
                 {
                     try
                     {
-                        await RunCleanupAsync(stoppingToken);
+                        if (_runtimeOptions.Cleanup.Enabled) await RunCleanupAsync(stoppingToken);
                     }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                     {
@@ -43,8 +46,11 @@ namespace scp.filestorage.Services
                         _logger.LogError(ex, "File storage cleanup failed.");
                     }
 
-                    var interval = NormalizeDelay(_runtimeOptions.Cleanup.Interval, TimeSpan.FromDays(1));
-                    await Task.Delay(interval, stoppingToken);
+                    var options = _runtimeOptions.Cleanup;
+                    var interval = !options.Enabled ? TimeSpan.FromSeconds(1) : NormalizeDelay(options.Interval, TimeSpan.FromDays(1));
+                    if (interval < TimeSpan.FromMilliseconds(FileTransferSettingsPolicy.Constraints.MinCleanupIntervalMilliseconds))
+                        interval = TimeSpan.FromMilliseconds(FileTransferSettingsPolicy.Constraints.MinCleanupIntervalMilliseconds);
+                    await Task.Delay(interval, _timeProvider, stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

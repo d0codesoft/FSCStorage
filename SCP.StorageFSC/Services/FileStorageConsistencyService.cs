@@ -3,6 +3,7 @@ using scp.filestorage.Common;
 using SCP.StorageFSC.Data.Models;
 using SCP.StorageFSC.Data.Repositories;
 using System.Security.Cryptography;
+using SCP.StorageFSC.Services;
 
 namespace scp.filestorage.Services
 {
@@ -12,17 +13,20 @@ namespace scp.filestorage.Services
         private readonly ITenantFileRepository _tenantFileRepository;
         private readonly ApplicationPaths _applicationPaths;
         private readonly ILogger<FileStorageConsistencyService> _logger;
+        private readonly StorageIntegrityState? _integrityState;
 
         public FileStorageConsistencyService(
             IStoredFileRepository storedFileRepository,
             ITenantFileRepository tenantFileRepository,
             ApplicationPaths applicationPaths,
-            ILogger<FileStorageConsistencyService> logger)
+            ILogger<FileStorageConsistencyService> logger,
+            StorageIntegrityState? integrityState = null)
         {
             _storedFileRepository = storedFileRepository;
             _tenantFileRepository = tenantFileRepository;
             _applicationPaths = applicationPaths;
             _logger = logger;
+            _integrityState = integrityState;
         }
 
         public async Task<FileStorageConsistencyCheckResult> CheckAsync(
@@ -31,10 +35,15 @@ namespace scp.filestorage.Services
             var checkedAtUtc = DateTime.UtcNow;
             var storedFiles = await _storedFileRepository.GetActiveAsync(cancellationToken);
             var issues = new List<FileStorageConsistencyIssue>();
+            var checkedFiles = 0;
 
-            foreach (var storedFile in storedFiles)
+            foreach (var candidate in storedFiles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                using var contentGate = await StorageContentSynchronization.AcquireAsync(candidate.Sha256, cancellationToken);
+                var storedFile = await _storedFileRepository.GetByIdAsync(candidate.Id, cancellationToken);
+                if (storedFile is null || storedFile.IsDeleted) continue;
+                checkedFiles++;
 
                 var physicalPath = GetFullPhysicalPath(storedFile.PhysicalPath);
                 if (!File.Exists(physicalPath))
@@ -99,13 +108,15 @@ namespace scp.filestorage.Services
 
             var result = new FileStorageConsistencyCheckResult(
                 checkedAtUtc,
-                storedFiles.Count,
+                checkedFiles,
                 CountIssues(issues, "file.missing"),
                 CountIssues(issues, "file.size_mismatch"),
                 CountIssues(issues, "file.hash_mismatch"),
                 CountIssues(issues, "db.reference_count_mismatch"),
                 CountIssues(issues, "db.orphan_stored_file"),
                 issues);
+            // All content gates have been released before publishing health/metric state.
+            _integrityState?.Update(result);
 
             if (result.IsConsistent)
             {

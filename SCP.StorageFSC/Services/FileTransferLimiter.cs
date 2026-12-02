@@ -94,6 +94,7 @@ public sealed class FileTransferLimiter : IAsyncDisposable
     private readonly Meter _meter = new("FSCStorage.FileTransfer", "1.0");
     private FileTransferLimitSettings _settings;
     private bool _disposed;
+    private int _flushingMeasurements;
 
     public FileTransferLimiter(int maxConcurrentUploads, int maxConcurrentDownloads,
         long uploadBytesPerSecond, long downloadBytesPerSecond, TimeProvider? timeProvider = null)
@@ -117,6 +118,16 @@ public sealed class FileTransferLimiter : IAsyncDisposable
         _meter.CreateObservableCounter("fsc.transfer.completed", () => Observe(s => s.Completed));
         _meter.CreateObservableCounter("fsc.transfer.failed", () => Observe(s => s.Failed));
         _meter.CreateObservableCounter("fsc.transfer.cancelled", () => Observe(s => s.Cancelled));
+        _meter.CreateObservableCounter<long>("fsc.transfer.telemetry.failures", () => new Measurement<long>[]
+        {
+            new(_upload.Budget.TelemetryFailures, new KeyValuePair<string, object?>("direction", "upload")),
+            new(_download.Budget.TelemetryFailures, new KeyValuePair<string, object?>("direction", "download"))
+        });
+        _meter.CreateObservableCounter<long>("fsc.transfer.telemetry.dropped", () => new Measurement<long>[]
+        {
+            new(_upload.Budget.DroppedMeasurements, new KeyValuePair<string, object?>("direction", "upload")),
+            new(_download.Budget.DroppedMeasurements, new KeyValuePair<string, object?>("direction", "download"))
+        });
     }
 
     public FileTransferLimitSettings CurrentSettings { get { lock (_sync) return _settings; } }
@@ -150,7 +161,15 @@ public sealed class FileTransferLimiter : IAsyncDisposable
 
     public FileTransferSnapshot GetSnapshot()
     {
+        FlushMeasurements();
         lock (_sync) return new(_settings, Snapshot(_upload), Snapshot(_download));
+    }
+
+    public void FlushMeasurements()
+    {
+        if (Interlocked.Exchange(ref _flushingMeasurements, 1) != 0) return;
+        try { _upload.Budget.FlushMeasurements(); _download.Budget.FlushMeasurements(); }
+        finally { Volatile.Write(ref _flushingMeasurements, 0); }
     }
 
     public async ValueTask DisposeAsync()

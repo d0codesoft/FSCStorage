@@ -180,9 +180,6 @@ namespace SCP.StorageFSC.Services
             if (deleted is null) return false;
             await TryDeleteSingleOrphanFileAsync(deleted.Id, cancellationToken);
 
-            var task = FileStorageBackgroundTask.UpdateSizeTenantStorageUsage(tenantId);
-            await _backgroundTaskQueue.QueueAsync(task, cancellationToken);
-
             return true;
         }
 

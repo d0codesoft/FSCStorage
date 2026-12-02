@@ -564,6 +564,7 @@ namespace scp.filestorage.Data.Repositories
             const string sql = """
                 DELETE FROM multipart_upload_sessions
                 WHERE status IN (@Completed, @Aborted, @Failed, @Expired)
+                  AND NOT (status = @Failed AND COALESCE(error_code, '') = 'complete.retryable_storage_failed')
                   AND COALESCE(completed_at_utc, failed_at_utc, updated_utc, created_utc) < @CutoffUtc;
                 """;
 

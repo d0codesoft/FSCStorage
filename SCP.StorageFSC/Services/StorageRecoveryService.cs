@@ -72,6 +72,8 @@ public sealed class StorageRecoveryService(IStorageCommitRepository storage, IMu
             foreach (var file in Directory.EnumerateFiles(paths.DataPath, "*", options))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (startup && IsPublicationSibling(Path.GetFileName(file)) && !knownPaths.Contains(Path.GetFullPath(file)))
+                { Reclaim(file, paths.DataPath); continue; }
                 if (knownPaths.Contains(Path.GetFullPath(file)) || File.GetLastWriteTimeUtc(file) > cutoffUtc || !TryGetManagedHash(file, out var sha256)) continue;
                 using var gate = await StorageContentSynchronization.AcquireAsync(sha256!, cancellationToken);
                 // A current publication may have committed after the initial catalog snapshot.
@@ -95,6 +97,7 @@ public sealed class StorageRecoveryService(IStorageCommitRepository storage, IMu
                 if (!File.Exists(safe)) return;
                 var bytes = new FileInfo(safe).Length;
                 File.Delete(safe);
+                StorageTransferMetrics.RecordReclaimed(bytes);
                 reclaimedFiles++; reclaimedBytes += bytes;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -126,6 +129,9 @@ public sealed class StorageRecoveryService(IStorageCommitRepository storage, IMu
     private static bool IsOwnedStageName(string name) =>
         (name.EndsWith(".stage", StringComparison.Ordinal) || name.EndsWith(".upload", StringComparison.Ordinal)) &&
         Guid.TryParseExact(Path.GetFileNameWithoutExtension(name), "N", out _);
+
+    private static bool IsPublicationSibling(string name) => name.StartsWith(".publish-", StringComparison.Ordinal) &&
+        name.EndsWith(".tmp", StringComparison.Ordinal) && Guid.TryParseExact(name.AsSpan(9, name.Length - 13), "N", out _);
 
     private bool TryGetManagedHash(string file, out string? hash)
     {

@@ -44,7 +44,7 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
             {
                 var activeTenant = await connection.ExecuteScalarAsync<int>(Command("SELECT COUNT(*) FROM tenants WHERE id=@Id AND is_active=1;",
                     new { Id = link.TenantId }, transaction, cancellationToken));
-                if (activeTenant != 1) throw new UnauthorizedAccessException("The target tenant is missing or inactive.");
+                if (activeTenant != 1) throw new StorageTenantUnavailableException();
             }
 
             var stored = await connection.QuerySingleOrDefaultAsync<StoredFile>(Command(StoredSelect + " WHERE sha256=@Sha256;",
@@ -84,7 +84,7 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
                     new { link.FileGuid }, transaction, cancellationToken));
                 if (persistedLink is not null)
                 {
-                    if (persistedLink.TenantId != link.TenantId) throw new UnauthorizedAccessException("The file GUID belongs to another tenant.");
+                    if (persistedLink.TenantId != link.TenantId) throw new StorageTenantUnavailableException("The file GUID belongs to another tenant.");
                     if (!persistedLink.IsActive) throw new InvalidOperationException("The existing file GUID was deleted and cannot be resurrected by a retry.");
                     if (persistedLink.StoredFileId != stored.Id) throw new InvalidOperationException("The file GUID already identifies different content.");
                 }
@@ -117,6 +117,7 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
             await RecountAsync(connection, transaction, stored.Id, nowUtc, cancellationToken);
             if (oldStoredId.HasValue && oldStoredId != stored.Id)
                 await RecountAsync(connection, transaction, oldStoredId.Value, nowUtc, cancellationToken);
+            if (link is not null) await UpdateTenantUsageAsync(connection, transaction, link.TenantId, nowUtc, cancellationToken);
             if (multipartUploadId.HasValue)
                 await connection.ExecuteAsync(Command("""
                     UPDATE multipart_upload_sessions SET status=3,stored_file_id=@StoredFileId,final_checksum_sha256=@Sha256,
@@ -148,6 +149,7 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
             await connection.ExecuteAsync(Command("UPDATE tenant_files SET is_active=0,deleted_utc=@NowUtc,updated_utc=@NowUtc,row_version=@Version WHERE id=@Id;",
                 new { link.Id, NowUtc = nowUtc, Version = Guid.NewGuid() }, transaction, cancellationToken));
             await RecountAsync(connection, transaction, link.StoredFileId, nowUtc, cancellationToken);
+            await UpdateTenantUsageAsync(connection, transaction, tenantId, nowUtc, cancellationToken);
             var stored = await connection.QuerySingleOrDefaultAsync<StoredFile>(Command(StoredSelect + " WHERE id=@Id;", new { Id = link.StoredFileId }, transaction, cancellationToken));
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
@@ -191,7 +193,7 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
             FROM multipart_upload_sessions WHERE upload_id=@UploadId;
             """, new { UploadId = uploadId }, transaction, cancellationToken));
         if (session is null) throw new InvalidOperationException("The multipart session does not exist.");
-        if (session.TenantId != link.TenantId) throw new UnauthorizedAccessException("The multipart session belongs to another tenant.");
+        if (session.TenantId != link.TenantId) throw new StorageTenantUnavailableException("The multipart session belongs to another tenant.");
         if (session.Status is not (2 or 3)) throw new InvalidOperationException("The multipart session is not completing or completed.");
         if (session.TotalFileSize != stored.FileSize ||
             !string.IsNullOrWhiteSpace(session.ExpectedChecksumSha256) && !session.ExpectedChecksumSha256.Equals(stored.Sha256, StringComparison.OrdinalIgnoreCase) ||
@@ -205,6 +207,14 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
             UPDATE stored_files SET reference_count=(SELECT COUNT(*) FROM tenant_files WHERE stored_file_id=@Id AND is_active=1),
                 updated_utc=@NowUtc,row_version=@Version WHERE id=@Id;
             """, new { Id = storedId, NowUtc = nowUtc, Version = Guid.NewGuid() }, transaction, cancellationToken));
+
+    private static Task<int> UpdateTenantUsageAsync(IDbConnection connection, IDbTransaction transaction, Guid tenantId, DateTime nowUtc, CancellationToken cancellationToken) =>
+        connection.ExecuteAsync(Command("""
+            UPDATE tenants SET total_size_bytes=COALESCE((SELECT SUM(sf.file_size) FROM tenant_files tf
+                INNER JOIN stored_files sf ON sf.id=tf.stored_file_id
+                WHERE tf.tenant_id=@TenantId AND tf.is_active=1 AND sf.is_deleted=0),0),
+                updated_utc=@NowUtc,row_version=@Version WHERE id=@TenantId;
+            """, new { TenantId = tenantId, NowUtc = nowUtc, Version = Guid.NewGuid() }, transaction, cancellationToken));
 
     private static CommandDefinition Command(string sql, object? parameters, IDbTransaction transaction, CancellationToken ct) => new(sql, parameters, transaction, cancellationToken: ct);
     private const string StoredSelect = """

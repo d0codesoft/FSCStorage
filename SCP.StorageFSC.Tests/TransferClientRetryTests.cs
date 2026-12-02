@@ -132,6 +132,83 @@ public sealed class TransferClientRetryTests
         Assert.Equal(!completed, status.CanRetryCompletion);
     }
 
+    [Fact]
+    public async Task AdminSuccessfulUpload_ReadsNumericStatusAndActualCompressionProperty()
+    {
+        using var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
+            "{\"success\":true,\"status\":0,\"file\":{\"stateCompress\":1}}") });
+        using var client = new FscAdminApiClient("https://storage.example", "", null, null, null, false, handler);
+        var result = await client.UploadBytesAsync("secret", "file.bin", new byte[1], null, null, TestContext.Current.CancellationToken);
+        Assert.True(result.Success);
+        Assert.Equal("Success", result.Status);
+        Assert.Equal(fsc_adm_cli.Services.FilestoreStateCompress.CanBeCompressed, result.File!.FilestoreStateCompress);
+    }
+
+    [Fact]
+    public async Task FileSuccessfulUpload_ReadsActualCompressionProperty()
+    {
+        using var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
+            "{\"success\":true,\"status\":0,\"file\":{\"stateCompress\":1}}") });
+        using var client = new FscFileStorageClient(new ClientConfig("https://storage.example", "secret", Guid.NewGuid()), handler);
+        var path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllBytesAsync(path, new byte[1], TestContext.Current.CancellationToken);
+            var result = await client.UploadWholeFileAsync(new FileInfo(path), null, null, _ => { }, TestContext.Current.CancellationToken);
+            Assert.Equal(scp_fs_cli.Services.FilestoreStateCompress.CanBeCompressed, result.File!.FilestoreStateCompress);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task MultipartRetry_ReopensSameFileSliceAndPreservesSessionAndPartIdentity()
+    {
+        var calls=0;var id=Guid.CreateVersion7();var bodies=new List<byte[]>();
+        using var handler=new AsyncHandler(async request=>{
+            Assert.Equal($"/api/multipart/{id}/parts/2",request.RequestUri!.AbsolutePath);
+            var file=Assert.Single((MultipartFormDataContent)request.Content!);
+            bodies.Add(await file.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+            calls++;
+            return calls==1?Limit(0):new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("{}")};
+        });
+        using var client=new FscFileStorageClient(new ClientConfig("https://storage.example","secret",Guid.NewGuid()),handler);
+        var path=Path.GetTempFileName();
+        try{
+            await File.WriteAllBytesAsync(path,"abcdefghij"u8.ToArray(),TestContext.Current.CancellationToken);
+            await InvokePartRetry(client,new FileInfo(path),id,1);
+            Assert.Equal(2,calls);Assert.All(bodies,body=>Assert.Equal("fghij"u8.ToArray(),body));
+        }finally{File.Delete(path);}
+    }
+
+    [Fact]
+    public async Task MultipartRetry_DoesNotReplayAmbiguousServerFailure()
+    {
+        var calls=0;
+        using var handler=new Handler(_=>{calls++;return new HttpResponseMessage(HttpStatusCode.InternalServerError){Content=new StringContent("{}")};});
+        using var client=new FscFileStorageClient(new ClientConfig("https://storage.example","secret",Guid.NewGuid()),handler);
+        var path=Path.GetTempFileName();
+        try{await File.WriteAllBytesAsync(path,new byte[10],TestContext.Current.CancellationToken);await Assert.ThrowsAsync<InvalidOperationException>(()=>InvokePartRetry(client,new FileInfo(path),Guid.CreateVersion7(),3));Assert.Equal(1,calls);}finally{File.Delete(path);}
+    }
+
+    [Fact]
+    public async Task CompletionPost429_IsReportedWithoutAutomaticReplay()
+    {
+        var calls=0;
+        using var handler=new Handler(_=>{calls++;return Limit(0);});
+        using var client=new FscFileStorageClient(new ClientConfig("https://storage.example","secret",Guid.NewGuid()),handler);
+        await Assert.ThrowsAsync<scp_fs_cli.Services.TransferRejectedException>(()=>client.CompleteMultipartAsync(Guid.CreateVersion7(),TestContext.Current.CancellationToken));Assert.Equal(1,calls);
+    }
+
+    private static Task InvokePartRetry(FscFileStorageClient client,FileInfo file,Guid uploadId,int retries)
+    {
+        var method=typeof(FileUploadService).GetMethod("UploadSinglePartWithRetryAsync",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!;
+        return (Task)method.Invoke(null,new object[]{client,file,uploadId,2,5L,(Action<long>)(_=>{}),retries,TestContext.Current.CancellationToken})!;
+    }
+    private sealed class AsyncHandler(Func<HttpRequestMessage,Task<HttpResponseMessage>> response):HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken)=>response(request);
+    }
+
     private static HttpResponseMessage Limit(int? retryAfterSeconds = null)
     {
         var result = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("{\"errorCode\":\"UploadConcurrencyExceeded\",\"message\":\"Transfer limit reached.\"}") };

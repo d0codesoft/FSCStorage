@@ -1,0 +1,28 @@
+{
+  "capturedUtc": "2026-12-02T09:36:03.6391958Z",
+  "purpose": "Final UI-inclusive published bundle browser verification",
+  "files": [
+    {
+      "file": "scp.filestorage.exe",
+      "sha256": "793CD5BF28D49637E0BA7DD90A3B600B596DD4BA679CB6BE22EAFA9879EE093A",
+      "bytes": 73728
+    },
+    {
+      "file": "scp.filestorage.dll",
+      "sha256": "E60E2955A7FA4EE9C875949D3958C6FE32DA97199B21E6214F3B895C0BF9A8E1",
+      "bytes": 1551872
+    },
+    {
+      "file": "scp.filestorage.webui.dll",
+      "sha256": "153DEBA0DEA975CFC2C39E15D6EE853DB79DE0DB8EB3D58587895914648E02ED",
+      "bytes": 470016
+    },
+    {
+      "file": "wwwroot/index.html",
+      "sha256": "F7A622FD1BAA97EB9A2A73AB2635F9367CCDD665D2C2BA34ED5C77DA060F7DAA",
+      "bytes": 2473
+    }
+  ],
+  "uiFileCount": 515,
+  "uiTreeSha256": "2E79F26AB2651DFB544007A126E83F49EE04E4632CC25EFB6390901D0B03D6C1"
+}

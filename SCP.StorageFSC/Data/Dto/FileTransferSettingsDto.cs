@@ -33,6 +33,7 @@ public sealed record FileTransferSettingsConstraints
     public int MinRetentionDays { get; init; } = 1;
     public int MaxRetentionDays { get; init; } = 365000;
     public long MaxDelayMilliseconds { get; init; } = 4294967294;
+    public int MinCleanupIntervalMilliseconds { get; init; } = 1;
     public string[] LogLevels { get; init; } = Enum.GetNames<Serilog.Events.LogEventLevel>();
 }
 

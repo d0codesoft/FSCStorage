@@ -1,0 +1,73 @@
+{
+  "stressWindowStartedUtc": "2026-12-02T09:24:14.5663656Z",
+  "stressWindowEndedUtc": "2026-12-02T09:24:30.0996843Z",
+  "stressWindowSeconds": 15.533319,
+  "collectorEvents": 9264,
+  "metrics": {
+    "dotnet.timer.count": {
+      "exportedName": "dotnet.timer.count ({timer})",
+      "sampleCount": 241,
+      "minimum": 9,
+      "maximum": 10,
+      "stressSampleCount": 15,
+      "stressMinimum": 9,
+      "stressMaximum": 9,
+      "stressMean": 9,
+      "lastBeforeStress": 9,
+      "firstAfterStress": 9
+    },
+    "dotnet.gc.heap.total_allocated": {
+      "exportedName": "dotnet.gc.heap.total_allocated (By / 1 sec)",
+      "sampleCount": 240,
+      "minimum": 28568,
+      "maximum": 150119424,
+      "stressSampleCount": 15,
+      "stressMinimum": 40496,
+      "stressMaximum": 150119424,
+      "stressMean": 72121005.33333333,
+      "lastBeforeStress": 1093992,
+      "firstAfterStress": 40736
+    },
+    "dotnet.gc.last_collection.memory.committed_size": {
+      "exportedName": "dotnet.gc.last_collection.memory.committed_size (By)",
+      "sampleCount": 241,
+      "minimum": 7614464,
+      "maximum": 45473792,
+      "stressSampleCount": 15,
+      "stressMinimum": 21610496,
+      "stressMaximum": 22929408,
+      "stressMean": 21772151.466666665,
+      "lastBeforeStress": 22667264,
+      "firstAfterStress": 21614592
+    },
+    "dotnet.process.memory.working_set": {
+      "exportedName": "dotnet.process.memory.working_set (By)",
+      "sampleCount": 241,
+      "minimum": 95264768,
+      "maximum": 180965376,
+      "stressSampleCount": 15,
+      "stressMinimum": 145342464,
+      "stressMaximum": 159105024,
+      "stressMean": 150272409.6,
+      "lastBeforeStress": 151183360,
+      "firstAfterStress": 146501632
+    },
+    "dotnet.thread_pool.thread.count": {
+      "exportedName": "dotnet.thread_pool.thread.count ({thread})",
+      "sampleCount": 241,
+      "minimum": 5,
+      "maximum": 11,
+      "stressSampleCount": 15,
+      "stressMinimum": 7,
+      "stressMaximum": 7,
+      "stressMean": 7,
+      "lastBeforeStress": 7,
+      "firstAfterStress": 7
+    }
+  },
+  "notes": [
+    "Allocation values are normalized bytes-per-second observations, not cumulative totals; do not sum them as exact allocated bytes.",
+    "Counter collection observes the first process only and terminates at intentional crash.",
+    "GC committed size describes last collection; it is not live heap or process private memory."
+  ]
+}

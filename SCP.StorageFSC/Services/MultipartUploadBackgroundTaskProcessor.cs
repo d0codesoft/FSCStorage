@@ -33,12 +33,18 @@ namespace scp.filestorage.Services
 
         public async Task MergePartsAsync(Guid uploadId, CancellationToken cancellationToken = default)
         {
+            long measuredStarted = 0;
+            VerifiedMultipartReadStream? measuredSource = null;
+            var measuredResult = StorageMetricResult.Failed;
+            try
+            {
             using var sessionLock = await MultipartUploadSynchronization.AcquireAsync(uploadId, cancellationToken);
             var session = await _sessionRepository.GetByUploadIdAsync(uploadId, cancellationToken)
                 ?? throw new FileNotFoundException("The multipart session is unavailable.");
             if (session.Status == MultipartUploadStatus.Completed) return;
             if (session.Status != MultipartUploadStatus.Completing)
                 throw new InvalidOperationException("The multipart session is not completing.");
+            measuredStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             var parts = await _partRepository.GetBySessionIdAsync(session.Id, cancellationToken);
             try
             {
@@ -52,6 +58,7 @@ namespace scp.filestorage.Services
                 }
                 ValidatePartsBeforeComplete(session, parts);
                 await using var source = new VerifiedMultipartReadStream(parts.OrderBy(part => part.PartNumber).ToArray(), GetUploadDirectory(session));
+                measuredSource = source;
                 await using var staged = await StagedFile.CreateAsync(source, Path.Combine(GetTempRootPath(), "staging"),
                     session.TotalFileSize, session.TotalFileSize, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(session.ExpectedChecksumSha256) &&
@@ -69,6 +76,7 @@ namespace scp.filestorage.Services
                 if (session.Status != MultipartUploadStatus.Expired)
                 {
                     var retryable = ex is SCP.StorageFSC.Data.RepositoryException ||
+                        ex is UnauthorizedAccessException and not SCP.StorageFSC.Data.StorageTenantUnavailableException ||
                         ex is IOException and not FileNotFoundException;
                     await _sessionRepository.UpdateStatusAsync(session.Id, MultipartUploadStatus.Failed,
                         errorCode: retryable ? "complete.retryable_storage_failed" : "complete.integrity_failed",
@@ -83,6 +91,14 @@ namespace scp.filestorage.Services
             // into failure. Expiration/startup cleanup retries physical reclamation safely.
             try { await CleanupTempPartsAsync(session, CancellationToken.None); }
             catch (Exception ex) { _logger.LogWarning(ex, "Committed multipart parts await cleanup."); }
+            measuredResult = StorageMetricResult.Completed;
+            }
+            catch (OperationCanceledException) { measuredResult = StorageMetricResult.Cancelled; throw; }
+            finally
+            {
+                if (measuredStarted != 0)
+                    StorageTransferMetrics.RecordMerge(measuredSource?.BytesRead ?? 0, System.Diagnostics.Stopwatch.GetTimestamp() - measuredStarted, measuredResult);
+            }
         }
 
         private static void ValidatePartsBeforeComplete(

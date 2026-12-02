@@ -124,6 +124,66 @@ internal static class NetworkVerification
         Require(failures.Count==0,"Failed P2 scenarios: "+string.Join(", ",failures));
     }
 
+    public static async Task RunHealthAsync(HttpClient client,string apiKey,Guid tenantGuid,string certificateHash,string root,CancellationToken cancellationToken)
+    {
+        var results=new List<object>();var failures=new List<string>();
+        async Task Check(string name,Func<Task> action){try{await action();results.Add(new{name,passed=true});Console.WriteLine("PASS: "+name);}catch(Exception error){failures.Add(name);results.Add(new{name,passed=false,error=error.Message});Console.WriteLine("FAIL: "+name+": "+error.Message);}}
+        var current=await client.GetFromJsonAsync<JsonObject>("ui-api/settings/file-transfer",cancellationToken)??throw new InvalidOperationException("Settings missing.");var settings=(JsonObject)current["settings"]!.DeepClone();settings["maxConcurrentUploads"]=1;settings["maxConcurrentDownloads"]=1;
+        using(var response=await client.PutAsJsonAsync("ui-api/settings/file-transfer",new{expectedRevision=current["persistedRevision"]!.GetValue<long>(),settings},cancellationToken))Require(response.IsSuccessStatusCode,"Set private probe capacity.");
+        using var anonymousHandler=new HttpClientHandler{AllowAutoRedirect=false,ServerCertificateCustomValidationCallback=(_,presented,_,_)=>presented?.GetCertHashString(HashAlgorithmName.SHA256)==certificateHash};using var anonymous=new HttpClient(anonymousHandler){BaseAddress=client.BaseAddress};
+        using(var active=await RawUpload.Connect(client.BaseAddress!,apiKey,tenantGuid,certificateHash,8*MiB,cancellationToken)){
+            await active.SendPrefix(cancellationToken);var admitted=false;
+            for(var i=0;i<100;i++){var snapshot=await client.GetFromJsonAsync<JsonObject>("ui-api/transfers",cancellationToken);if(Number(Direction(snapshot!,"upload"),"activeTransfers")==1){admitted=true;break;}await Task.Delay(30,cancellationToken);}Require(admitted,"Probe owns the single upload slot.");
+            await Check("public-health-ready-and-live-under-occupied-capacity",async()=>{using var live=await anonymous.GetAsync("health/live",cancellationToken);using var ready=await anonymous.GetAsync("health/ready",cancellationToken);Require(live.IsSuccessStatusCode&&ready.IsSuccessStatusCode,"Occupied normal capacity remains live and ready.");});
+            await Task.Delay(1600,cancellationToken);
+            foreach(var window in new[]{60,300,900})await Check("history-window-"+window,async()=>{
+                var snapshot=await client.GetFromJsonAsync<JsonObject>("ui-api/transfers?windowSeconds="+window,cancellationToken)??throw new InvalidOperationException("History missing.");Require(snapshot["scope"]!.GetValue<string>()=="Process","Process scope.");var history=snapshot["history"]!.AsArray();Require(history.Count is >0 and <=60,"Bounded populated history.");DateTimeOffset? previous=null;var moving=false;
+                foreach(var point in history.OfType<JsonObject>()){var timestamp=DateTimeOffset.Parse(point["timestampUtc"]!.GetValue<string>(),System.Globalization.CultureInfo.InvariantCulture);Require(timestamp.Offset==TimeSpan.Zero&&(!previous.HasValue||timestamp>=previous.Value),"UTC ordered history.");previous=timestamp;var up=point["uploadBytesPerSecond"]!.GetValue<double>();var down=point["downloadBytesPerSecond"]!.GetValue<double>();Require(up>=0&&down>=0&&point["uploadLimit"]!.GetValue<long>()>0&&point["downloadLimit"]!.GetValue<long>()>0,"Measured throughput with configured limit lines.");moving|=up>0||down>0;}Require(moving,"History records actual request-body consumption.");
+            });
+            await Check("unsupported-history-window400",async()=>{using var response=await client.GetAsync("ui-api/transfers?windowSeconds=61",cancellationToken);Require(response.StatusCode==HttpStatusCode.BadRequest,"Unsupported window rejected.");});
+            await Check("anonymous-monitoring-denied",async()=>{using var response=await anonymous.GetAsync("ui-api/transfers",cancellationToken);Require(response.StatusCode==HttpStatusCode.Unauthorized||response.StatusCode==HttpStatusCode.Forbidden,"Anonymous monitoring denied.");});
+            anonymous.DefaultRequestHeaders.Add("X-Api-Key",apiKey);anonymous.DefaultRequestHeaders.Add("X-Tenant-Id",tenantGuid.ToString());
+            await Check("api-token-monitoring-denied-even-admin-token",async()=>{using var response=await anonymous.GetAsync("ui-api/transfers",cancellationToken);Require(response.StatusCode==HttpStatusCode.Unauthorized||response.StatusCode==HttpStatusCode.Forbidden,"Monitoring requires web administrator session.");});
+        }
+        await File.WriteAllTextAsync(Path.Combine(root,"health-results.json"),JsonSerializer.Serialize(new{timestampUtc=DateTime.UtcNow,checks=results,failures},Json),cancellationToken);Console.WriteLine("ARTIFACT_ROOT="+root);Require(failures.Count==0,"Health probe failures: "+string.Join(", ",failures));
+    }
+
+    public static async Task RunProxyAsync(HttpClient client,string apiKey,Guid tenantGuid,string certificateHash,string root,NginxProxySession proxy,CancellationToken token)
+    {
+        var checks=new List<object>();var measurements=new List<object>();var failures=new List<string>();long peakClientTemp=0,peakResponseTemp=0;
+        using var monitoringStop=new CancellationTokenSource();var monitoring=Task.Run(async()=>{while(!monitoringStop.IsCancellationRequested){try{long Size(string path)=>Directory.EnumerateFiles(path,"*",SearchOption.AllDirectories).Sum(file=>new FileInfo(file).Length);peakClientTemp=Math.Max(peakClientTemp,Size(proxy.ClientTempPath));peakResponseTemp=Math.Max(peakResponseTemp,Size(proxy.ResponseTempPath));await Task.Delay(20,monitoringStop.Token);}catch(OperationCanceledException){break;}catch(IOException){}}});
+        async Task<JsonObject> Stats()=>await client.GetFromJsonAsync<JsonObject>("ui-api/transfers",token)??throw new InvalidOperationException("Proxy monitoring missing.");
+        async Task Configure(int slots,long up,long down){var current=await client.GetFromJsonAsync<JsonObject>("ui-api/settings/file-transfer",token)??throw new InvalidOperationException("Proxy settings missing.");var settings=(JsonObject)current["settings"]!.DeepClone();settings["maxConcurrentUploads"]=slots;settings["maxConcurrentDownloads"]=20;settings["uploadBytesPerSecond"]=up;settings["downloadBytesPerSecond"]=down;using var response=await client.PutAsJsonAsync("ui-api/settings/file-transfer",new{expectedRevision=current["persistedRevision"]!.GetValue<long>(),settings},token);Require(response.IsSuccessStatusCode,"Proxy settings update.");}
+        async Task Check(string name,Func<Task> operation){try{await operation();checks.Add(new{name,passed=true});Console.WriteLine("PASS: "+name);}catch(Exception error){failures.Add(name);checks.Add(new{name,passed=false,error=error.Message});Console.WriteLine("FAIL: "+name+": "+error.Message);}}
+        async Task<(Guid Id,double SendSeconds)> Upload(long length,Version? version=null,bool chunked=false){using var form=new MultipartFormDataContent();using var source=new PatternContent(length,chunked);form.Add(source,"file","proxy.bin");form.Add(new StringContent("proxy-after"),"category");using var request=new HttpRequestMessage(HttpMethod.Post,"api/files"){Content=form,Version=version??HttpVersion.Version11,VersionPolicy=HttpVersionPolicy.RequestVersionExact};using var response=await client.SendAsync(request,token);Require(response.IsSuccessStatusCode,"Proxied upload "+(int)response.StatusCode);Require(response.Version==request.Version,"Frontend protocol negotiated.");using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));var file=json.RootElement.GetProperty("file");Require(file.GetProperty("sha256").GetString()!.Equals(PatternContent.Hash(length),StringComparison.OrdinalIgnoreCase)&&file.GetProperty("category").GetString()=="proxy-after","Proxied integrity and trailing metadata.");return(file.GetProperty("fileGuid").GetGuid(),source.SerializationSeconds);}
+        async Task Download(Guid id,long length){using var response=await client.GetAsync("api/files/"+id,HttpCompletionOption.ResponseHeadersRead,token);Require(response.IsSuccessStatusCode,"Proxied download.");await using var stream=await response.Content.ReadAsStreamAsync(token);using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);var buffer=new byte[64*1024];long total=0;while(true){var count=await stream.ReadAsync(buffer,token);if(count==0)break;hash.AppendData(buffer,0,count);total+=count;}Require(total==length&&Convert.ToHexString(hash.GetHashAndReset()).Equals(PatternContent.Hash(length),StringComparison.OrdinalIgnoreCase),"Proxied download SHA256/length.");}
+        async Task Measure(string name,string direction,long rate,long payload,int concurrency,Func<Task> action){var observation=Stopwatch.StartNew();var before=await Stats();var clientWatch=Stopwatch.StartNew();await action();var clientSeconds=clientWatch.Elapsed.TotalSeconds;var after=await Stats();var seconds=observation.Elapsed.TotalSeconds;var first=Direction(before,direction);var last=Direction(after,direction);var granted=Number(last,"grantedBytes")-Number(first,"grantedBytes");var consumed=Number(last,"consumedBytes")-Number(first,"consumedBytes");var burst=Number(last,"burstCapacityBytes");var outstanding=Number(first,"outstandingBytes");var ceiling=rate*seconds+burst+outstanding;measurements.Add(new{name,configuredBytesPerSecond=rate,payloadBytes=payload,concurrency,seconds=clientSeconds,observationWindowSeconds=seconds,clientPayloadBytesPerSecond=payload/clientSeconds,applicationBodyBytes=consumed,schedulerGrantedBytes=granted,burstCapacityBytes=burst,startingOutstandingBytes=outstanding,budgetCeilingBytes=ceiling,grantedBudgetPassed=granted<=ceiling});Require(granted<=ceiling,"Proxy grant envelope.");}
+        Guid low=Guid.Empty;double send=0;
+        try{
+            await Configure(4,512*1024,512*1024);
+            await Check("proxy-single-upload-budget-integrity-backpressure",()=>Measure("proxy-single-upload","upload",512*1024,8*MiB,1,async()=>{var saved=await Upload(8*MiB);low=saved.Id;send=saved.SendSeconds;Require(send>1,"Streaming proxy must show observable backpressure compared with the sub-second buffered baseline.");}));
+            await Check("proxy-single-download-budget-integrity",()=>Measure("proxy-single-download","download",512*1024,8*MiB,1,()=>Download(low,8*MiB)));
+            await Configure(4,5*MiB,10*MiB);Guid[] files=[];
+            await Check("proxy-four-uploads-share-aggregate-budget",()=>Measure("proxy-four-uploads","upload",5*MiB,8*MiB,4,async()=>{var saved=await Task.WhenAll(Enumerable.Range(0,4).Select(_=>Upload(2*MiB)));files=saved.Select(item=>item.Id).ToArray();}));
+            await Check("proxy-four-downloads-share-aggregate-budget",()=>Measure("proxy-four-downloads","download",10*MiB,8*MiB,4,()=>Task.WhenAll(files.Select(id=>Download(id,2*MiB)))));
+            await Check("proxy-http2-chunked-frontend-streaming",async()=>{var saved=await Upload(256*1024,HttpVersion.Version20,chunked:true);await Download(saved.Id,256*1024);});
+            await Check("proxy-occupied-slot-rejects-headers-with-zero-body",async()=>{
+                await Configure(1,512*1024,MiB);
+                using(var active=await RawUpload.Connect(client.BaseAddress!,apiKey,tenantGuid,certificateHash,8*MiB,token)){
+                    await active.SendPrefix(token);var admitted=false;for(var i=0;i<100;i++){if(Number(Direction(await Stats(),"upload"),"activeTransfers")==1){admitted=true;break;}await Task.Delay(30,token);}Require(admitted,"Proxied stalled request admitted.");
+                    using var rejected=await RawUpload.Connect(client.BaseAddress!,apiKey,tenantGuid,certificateHash,8*MiB,token);Require(await rejected.ReadStatus(token)==429,"Proxy returns admission429 without receiving the rejected body.");
+                }
+                for(var i=0;i<100;i++){if(Number(Direction(await Stats(),"upload"),"activeTransfers")==0)break;await Task.Delay(50,token);}Require(Number(Direction(await Stats(),"upload"),"activeTransfers")==0,"Proxy disconnect releases admission.");
+            });
+            await Check("proxy-does-not-spool-request-or-response-bodies",()=>{Require(peakClientTemp==0&&peakResponseTemp==0,"Proxy temporary body files must remain empty with buffering disabled.");return Task.CompletedTask;});
+        }
+        finally{
+            monitoringStop.Cancel();await monitoring;
+            await File.WriteAllTextAsync(Path.Combine(root,"proxy-results.json"),JsonSerializer.Serialize(new{timestampUtc=DateTime.UtcNow,checks,measurements,lowUploadSerializationSeconds=send,peakClientBodyTemporaryBytes=peakClientTemp,peakResponseTemporaryBytes=peakResponseTemp,frontend="Pinned HTTPS HTTP/1.1 and HTTP/2",upstream="Verified HTTPS with fixture certificate trust and SNI localhost; HTTP/1.1",requestBuffering=false,responseBuffering=false,failures,limitations=new[]{"Windows portable Nginx is a beta implementation with one effective worker; this does not verify Linux Nginx/IIS/ARR.","Application grant/body accounting is distinct from transport buffering and physical-wire throughput. Client serialization timing is backpressure evidence, not exact server consumption.","Proxy body spooling is sampled every20ms; short zero-length file lifetimes may be missed."}},Json));Console.WriteLine("ARTIFACT_ROOT="+root);
+        }
+        Require(failures.Count==0,"Proxy failures: "+string.Join(", ",failures));
+    }
+
     public static async Task RunAsync(HttpClient client, string apiKey, Guid tenantId, Guid tenantGuid,
         string certificateHash, string root, string storageRoot, Process process, CancellationToken cancellationToken)
     {
@@ -132,6 +192,7 @@ internal static class NetworkVerification
         var failures = new List<string>();
         using var resources = new ServerResourceMonitor(process, root, storageRoot);
         Task<string>? restartStdout = null, restartStderr = null;
+        JsonObject? firstProcessLastStatistics = null;
         string statsPath = "ui-api/transfers";
         string settingsPath = "ui-api/settings/file-transfer";
         async Task<JsonObject> Stats() => await client.GetFromJsonAsync<JsonObject>(statsPath, cancellationToken) ?? throw new InvalidOperationException("Missing statistics.");
@@ -197,14 +258,16 @@ internal static class NetworkVerification
         }
         async Task Measure(string name, string direction, long rate, int concurrency, long payload, Func<Task> operation)
         {
-            var watch = Stopwatch.StartNew(); var before = await Stats(); await operation(); var after = await Stats(); var seconds = watch.Elapsed.TotalSeconds;
+            var watch = Stopwatch.StartNew(); var before = await Stats();var clientWatch=Stopwatch.StartNew();await operation();var clientSeconds=clientWatch.Elapsed.TotalSeconds;
+            await Until(snapshot=>Number(Direction(snapshot,direction),"activeTransfers")==0&&Number(Direction(snapshot,direction),"outstandingReservations")==0,"Measured transfer must finish accounting and release admission.");
+            var after = await Stats(); var seconds = watch.Elapsed.TotalSeconds;
             var first = Direction(before, direction); var last = Direction(after, direction);
             var body = Number(last, "consumedBytes") - Number(first, "consumedBytes");
             var granted = Number(last, "grantedBytes") - Number(first, "grantedBytes");
             var burst = Number(last, "burstCapacityBytes");
             var allowance = Number(first, "outstandingBytes");
             var ceiling = rate * seconds + burst + allowance;
-            measurements.Add(new { name, configuredBytesPerSecond = rate, concurrency, payloadBytes = payload, seconds, clientPayloadBytesPerSecond = payload / seconds, applicationBodyBytes = body, schedulerGrantedBytes = granted, burstCapacityBytes = burst, startingOutstandingBytes = allowance, budgetCeilingBytes = ceiling, grantedBudgetPassed = granted <= ceiling, protocol = "HTTPS HTTP/1.1", measurementWindow = "Before statistics request through after statistics response; includes application processing and loopback observations." });
+            measurements.Add(new { name, configuredBytesPerSecond = rate, concurrency, payloadBytes = payload, seconds=clientSeconds, observationWindowSeconds=seconds, clientPayloadBytesPerSecond = payload / clientSeconds, applicationBodyBytes = body, schedulerGrantedBytes = granted, burstCapacityBytes = burst, startingOutstandingBytes = allowance, budgetCeilingBytes = ceiling, grantedBudgetPassed = granted <= ceiling, protocol = "HTTPS HTTP/1.1", measurementWindow = "Before statistics request through after statistics response; includes application processing and loopback observations." });
             Require(granted <= ceiling, "Grant budget exceeded: " + granted + " > " + ceiling);
         }
 
@@ -241,7 +304,8 @@ internal static class NetworkVerification
         await Check("https-http2-negotiation-and-integrity", async () => { var saved=await Upload(MiB,HttpVersion.Version20);Require(saved.Version==HttpVersion.Version20,"HTTP/2 upload.");await Download(saved.Id,MiB,HttpVersion.Version20); });
         await Check("existing-range-disabled-semantics-remain-throttled",async()=>{
             var saved=await Upload(64*1024);using var request=new HttpRequestMessage(HttpMethod.Get,"api/files/"+saved.Id);request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(0,1023);
-            var before=await Stats();using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellationToken);Require(response.StatusCode==HttpStatusCode.OK,"Existing range support remains disabled; complete representation returned.");Require(response.Content.Headers.ContentLength==64*1024,"Complete body length preserved.");await response.Content.CopyToAsync(Stream.Null,cancellationToken);var after=await Stats();Require(Number(Direction(after,"download"),"consumedBytes")-Number(Direction(before,"download"),"consumedBytes")==64*1024,"Range header cannot bypass response byte accounting.");
+            await Until(snapshot=>Number(Direction(snapshot,"download"),"activeTransfers")==0,"Prior download accounting completes.");
+            var before=await Stats();using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellationToken);Require(response.StatusCode==HttpStatusCode.OK,"Existing range support remains disabled; complete representation returned.");Require(response.Content.Headers.ContentLength==64*1024,"Complete body length preserved.");await response.Content.CopyToAsync(Stream.Null,cancellationToken);await Until(snapshot=>Number(Direction(snapshot,"download"),"activeTransfers")==0&&Number(Direction(snapshot,"download"),"outstandingReservations")==0,"Range response accounting completes.");var after=await Stats();Require(Number(Direction(after,"download"),"consumedBytes")-Number(Direction(before,"download"),"consumedBytes")==64*1024,"Range header cannot bypass response byte accounting.");
         });
         await Check("malformed-multipart-no-record", async () => {
             using var body = new StringContent("--broken\r\nContent-Disposition: form-data; name=\"file\"; filename=\"bad.bin\"\r\n\r\nincomplete");body.Headers.ContentType=System.Net.Http.Headers.MediaTypeHeaderValue.Parse("multipart/form-data; boundary=broken");
@@ -267,6 +331,8 @@ internal static class NetworkVerification
             var before=await Stats();process.Refresh();var startHandles=process.HandleCount;var startPrivate=process.PrivateMemorySize64;
             using(var active=await RawUpload.Connect(client.BaseAddress!,apiKey,tenantGuid,certificateHash,8*MiB,cancellationToken)){
                 await active.SendPrefix(cancellationToken);await Until(s=>Number(Direction(s,"upload"),"activeTransfers")==1,"Stalled request did not acquire admission before full body.");
+                using(var live=await client.GetAsync("health/live",cancellationToken))Require(live.IsSuccessStatusCode,"Normal occupied capacity preserves liveness.");
+                using(var ready=await client.GetAsync("health/ready",cancellationToken))Require(ready.IsSuccessStatusCode,"Normal occupied capacity preserves readiness.");
                 using(var rejected=await RawUpload.Connect(client.BaseAddress!,apiKey,tenantGuid,certificateHash,8*MiB,cancellationToken))Require(await rejected.ReadStatus(cancellationToken)==429,"Occupied upload must reject429 without request body.");
                 var updatesStartedUtc=DateTime.UtcNow;
                 for(var i=0;i<1000;i++)await Configure(1,1,i%2==0?512*1024:1024*1024,MiB);
@@ -275,9 +341,16 @@ internal static class NetworkVerification
                 measurements.Add(new{name="1000-live-updates",startedUtc=updatesStartedUtc,endedUtc=DateTime.UtcNow,before,during,serverProcessHandlesBefore=startHandles,serverProcessHandlesAfter=process.HandleCount,serverPrivateBytesBefore=startPrivate,serverPrivateBytesAfter=process.PrivateMemorySize64});
             }
             await Until(s=>Number(Direction(s,"upload"),"activeTransfers")==0 && Number(Direction(s,"upload"),"outstandingReservations")==0,"Disconnected upload must release lease and reservations.");
+            process.Refresh();measurements.Add(new{name="1000-updates-after-disconnect-cleanup",statistics=await Stats(),serverHandleCount=process.HandleCount,serverPrivateBytes=process.PrivateMemorySize64});
         });
         await Check("unauthorized-upload-download-no-admission",async()=>{
+            foreach(var window in new[]{60,300,900}){
+                var snapshot=await client.GetFromJsonAsync<JsonObject>(statsPath+"?windowSeconds="+window,cancellationToken)??throw new InvalidOperationException("History response missing.");Require(snapshot["scope"]!.GetValue<string>()=="Process","Document process-only scope.");var history=snapshot["history"]!.AsArray();Require(history.Count is >0 and <=60,"History aggregation has bounded populated output.");DateTimeOffset? previous=null;var moving=false;
+                foreach(var point in history.OfType<JsonObject>()){var timestamp=DateTimeOffset.Parse(point["timestampUtc"]!.GetValue<string>(),System.Globalization.CultureInfo.InvariantCulture);Require(timestamp.Offset==TimeSpan.Zero&&(!previous.HasValue||timestamp>=previous.Value),"History timestamps are UTC and ordered.");previous=timestamp;var up=point["uploadBytesPerSecond"]!.GetValue<double>();var down=point["downloadBytesPerSecond"]!.GetValue<double>();Require(up>=0&&down>=0&&point["uploadLimit"]!.GetValue<long>()>0&&point["downloadLimit"]!.GetValue<long>()>0,"History includes measured rates and configured limit lines.");moving|=up>0||down>0;}Require(moving,"History observes actual transfer activity.");
+            }
+            using(var invalidWindow=await client.GetAsync(statsPath+"?windowSeconds=61",cancellationToken))Require(invalidWindow.StatusCode==HttpStatusCode.BadRequest,"Unsupported history window400.");
             var before=await Stats();using var anonymousHandler=new HttpClientHandler{ServerCertificateCustomValidationCallback=(_,presented,_,_)=>presented?.GetCertHashString(HashAlgorithmName.SHA256)==certificateHash};using var anonymous=new HttpClient(anonymousHandler){BaseAddress=client.BaseAddress};
+            using(var monitoring=await anonymous.GetAsync(statsPath,cancellationToken))Require(monitoring.StatusCode==HttpStatusCode.Unauthorized||monitoring.StatusCode==HttpStatusCode.Forbidden,"Anonymous monitoring denied.");
             using var invalid=new StringContent("not multipart");using var upload=await anonymous.PostAsync("api/files",invalid,cancellationToken);using var download=await anonymous.GetAsync("api/files/"+low,cancellationToken);Require(upload.StatusCode==HttpStatusCode.Unauthorized&&download.StatusCode==HttpStatusCode.Unauthorized,"Unauthorized endpoints401.");var after=await Stats();Require(Number(Direction(before,"upload"),"admitted")==Number(Direction(after,"upload"),"admitted")&&Number(Direction(before,"download"),"admitted")==Number(Direction(after,"download"),"admitted"),"Unauthorized operations must not acquire a transfer.");
         });
         await Check("tenant-part-ownership-and-token-permissions-before-admission",async()=>{
@@ -292,6 +365,20 @@ internal static class NetworkVerification
                 var sdkPath=Path.Combine(root,"sdk-input.bin");await File.WriteAllBytesAsync(sdkPath,new byte[1024*1024],cancellationToken);
                 var saved=await sdk.UploadWholeFileAsync(new FileInfo(sdkPath),"sdk",null,_=>{},cancellationToken);Require(saved.Success&&saved.File is not null,"Actual SDK upload contract.");
                 using var destination=new MemoryStream();await sdk.DownloadFileToAsync(saved.File!.FileGuid,destination,cancellationToken);Require(destination.Length==MiB&&destination.GetBuffer().AsSpan(0,(int)destination.Length).IndexOfAnyExcept((byte)0)<0,"Actual SDK streamed download integrity.");
+                // Fixture-only constructor injection trusts exactly the ephemeral test certificate;
+                // production clients retain their normal platform certificate validation.
+                using(var adminHandler=new HttpClientHandler{AllowAutoRedirect=false,ServerCertificateCustomValidationCallback=(_,presented,_,_)=>presented?.GetCertHashString(HashAlgorithmName.SHA256)==certificateHash})
+                {
+                    var constructor=typeof(fsc_adm_cli.Services.FscAdminApiClient).GetConstructors(System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Single(c=>c.GetParameters().Length==7);
+                    using var admin=(fsc_adm_cli.Services.FscAdminApiClient)constructor.Invoke(new object?[]{client.BaseAddress.ToString(),"",null,null,null,false,adminHandler});
+                    var adminSaved=await admin.UploadStreamAsync(writer,"admin-stream.bin",File.OpenRead(sdkPath),"sdk",null,cancellationToken);
+                    Require(adminSaved.Success&&adminSaved.Status=="Success"&&adminSaved.File is not null,"Actual admin SDK numeric upload-status contract.");
+                    Require((int)adminSaved.File!.FilestoreStateCompress==(int)saved.File!.FilestoreStateCompress,"Both SDKs read the actual stateCompress response field.");
+                    var adminPath=Path.Combine(root,"sdk-admin-download.bin");
+                    await using(var output=File.Create(adminPath))await admin.DownloadFileToAsync(writer,adminSaved.File.FileGuid,output,cancellationToken);
+                    await using var downloaded=File.OpenRead(adminPath);var digest=await SHA256.HashDataAsync(downloaded,cancellationToken);
+                    Require(downloaded.Length==MiB&&Convert.ToHexString(digest)==Convert.ToHexString(SHA256.HashData(new byte[1024*1024])),"Actual admin SDK streamed file download integrity.");
+                }
                 var part=await sdk.UploadPartAsync(new FileInfo(sdkPath),uploadId,1,5*MiB,_=>{},cancellationToken);Require(part.UploadId==uploadId&&part.PartNumber==1,"Actual SDK multipart identity.");var status=await sdk.GetMultipartStatusAsync(uploadId,cancellationToken);Require(status.UploadedPartCount==1,"Actual SDK multipart status contract.");
             }
             var before=await Stats();
@@ -334,6 +421,13 @@ internal static class NetworkVerification
             }
             await Until(s=>Number(Direction(s,"download"),"activeTransfers")==0,"Aborted download releases capacity.");
         });
+        await Check("legacy-multipart-identity-after-file-counted-once",async()=>{
+            await Configure(4,20,5*MiB,10*MiB);
+            using var initialized=await client.PostAsJsonAsync("api/multipart/init",new{tenantId,fileName="legacy.bin",fileSize=MiB,partSize=5*MiB},cancellationToken);Require(initialized.IsSuccessStatusCode,"Legacy session init.");using var initial=JsonDocument.Parse(await initialized.Content.ReadAsStringAsync(cancellationToken));var id=initial.RootElement.GetProperty("uploadId").GetGuid();
+            using var form=new MultipartFormDataContent();form.Add(new PatternContent(MiB),"file","legacy-part.bin");form.Add(new StringContent(id.ToString()),"uploadId");form.Add(new StringContent("1"),"partNumber");form.Add(new StringContent(PatternContent.Hash(MiB)),"partChecksumSha256");var expectedBody=form.Headers.ContentLength!.Value;
+            var before=await Stats();using var response=await client.PostAsync("api/multipart/part",form,cancellationToken);Require(response.IsSuccessStatusCode,"Legacy metadata-after part upload.");var after=await Stats();Require(Number(Direction(after,"upload"),"consumedBytes")-Number(Direction(before,"upload"),"consumedBytes")==expectedBody,"HTTP body including framing counted exactly once.");Require(Number(Direction(after,"upload"),"admitted")-Number(Direction(before,"upload"),"admitted")==1,"Exactly one request admission.");
+            using var status=await client.GetFromJsonAsync<JsonDocument>($"api/multipart/{id}/status",cancellationToken);Require(status!.RootElement.GetProperty("uploadedPartCount").GetInt32()==1,"Legacy part registered.");using var aborted=await client.PostAsync($"api/multipart/{id}/abort",null,cancellationToken);Require(aborted.IsSuccessStatusCode,"Legacy fixture cleanup.");
+        });
         await Check("parallel-resumable-parts-share-budget-complete-retry",async()=>{
             await Configure(4,20,5*MiB,10*MiB);
             var partSize=5*MiB;using var initialized=await client.PostAsJsonAsync("api/multipart/init",new{tenantId,fileName="parallel.bin",fileSize=partSize*4,partSize,expectedChecksumSha256=PatternContent.Hash(partSize*4)},cancellationToken);Require(initialized.IsSuccessStatusCode,"Initialize multipart.");using var document=JsonDocument.Parse(await initialized.Content.ReadAsStringAsync(cancellationToken));var uploadId=document.RootElement.GetProperty("uploadId").GetGuid();
@@ -365,6 +459,12 @@ internal static class NetworkVerification
             finally{File.Delete(staging);Directory.CreateDirectory(staging);}
             await Upload(64*1024);
         });
+        await Check("representative-20-upload-and-50-download-clients",async()=>{
+            await Configure(20,50,50*MiB,100*MiB);
+            Guid[] ids=[];
+            await Measure("20-short-uploads","upload",50*MiB,20,20*64*1024,async()=>{var results=await Task.WhenAll(Enumerable.Range(0,20).Select(_=>Upload(64*1024)));ids=results.Select(item=>item.Id).ToArray();});
+            await Measure("50-short-downloads","download",100*MiB,50,50*64*1024,()=>Task.WhenAll(Enumerable.Range(0,50).Select(i=>Download(ids[i%ids.Length],64*1024))));
+        });
         await Check("128MiB-standard-and-256MiB-multipart",async()=>{
             await Configure(4,20,50*MiB,100*MiB);
             await Measure("standard-128MiB","upload",50*MiB,1,128*MiB,async()=>{var saved=await Upload(128*MiB);Require(saved.Hash.Equals(PatternContent.Hash(128*MiB),StringComparison.OrdinalIgnoreCase),"128MiB exact limit integrity.");});
@@ -374,11 +474,23 @@ internal static class NetworkVerification
             var assembly=Stopwatch.StartNew();using var completed=await client.PostAsync($"api/multipart/{id}/complete",null,cancellationToken);Require(completed.IsSuccessStatusCode,"Large multipart complete.");var merged=false;
             for(var i=0;i<400;i++){using var status=await client.GetFromJsonAsync<JsonDocument>($"api/multipart/{id}/status",cancellationToken);if(status!.RootElement.GetProperty("status").GetInt32()==3){Require(status.RootElement.GetProperty("finalChecksumSha256").GetString()!.Equals(PatternContent.Hash(256*MiB),StringComparison.OrdinalIgnoreCase),"Large multipart integrity.");Require(status.RootElement.GetProperty("fileGuid").GetGuid()==id,"Large multipart public file identity.");await Download(id,256*MiB);merged=true;break;}await Task.Delay(50,cancellationToken);}Require(merged,"Large multipart merged.");measurements.Add(new{name="multipart-256MiB-completion-observation",seconds=assembly.Elapsed.TotalSeconds,note="Queue request through first completed status; includes queue/polling/hash validation and is not pure assembly CPU time."});
         });
+        await Check("1GiB-multipart-bounded-parallel-parts-and-streamed-download",async()=>{
+            await Configure(4,20,50*MiB,100*MiB);
+            const long total=1024*MiB;const long partSize=64*MiB;var expected=PatternContent.Hash(total);
+            using var initialized=await client.PostAsJsonAsync("api/multipart/init",new{tenantId,fileName="gigabyte.bin",fileSize=total,partSize,expectedChecksumSha256=expected},cancellationToken);Require(initialized.IsSuccessStatusCode,"1GiB session init.");using var document=JsonDocument.Parse(await initialized.Content.ReadAsStringAsync(cancellationToken));var id=document.RootElement.GetProperty("uploadId").GetGuid();
+            using var parallelism=new SemaphoreSlim(4);
+            async Task Part(int number){await parallelism.WaitAsync(cancellationToken);try{using var form=new MultipartFormDataContent();form.Add(new PatternContent(partSize),"file","gigabyte-part.bin");using var response=await client.PutAsync($"api/multipart/{id}/parts/{number}",form,cancellationToken);Require(response.IsSuccessStatusCode,"1GiB part "+number+" "+(int)response.StatusCode);}finally{parallelism.Release();}}
+            await Measure("multipart-1GiB-upload","upload",50*MiB,4,total,()=>Task.WhenAll(Enumerable.Range(1,16).Select(Part)));
+            var completion=Stopwatch.StartNew();using var completed=await client.PostAsync($"api/multipart/{id}/complete",null,cancellationToken);Require(completed.IsSuccessStatusCode,"1GiB completion accepted.");var merged=false;double observedCompletion=0;
+            for(var i=0;i<1200;i++){using var status=await client.GetFromJsonAsync<JsonDocument>($"api/multipart/{id}/status",cancellationToken);if(status!.RootElement.GetProperty("status").GetInt32()==3){observedCompletion=completion.Elapsed.TotalSeconds;Require(status.RootElement.GetProperty("finalChecksumSha256").GetString()!.Equals(expected,StringComparison.OrdinalIgnoreCase)&&status.RootElement.GetProperty("fileGuid").GetGuid()==id,"1GiB public identity and final SHA256.");merged=true;break;}await Task.Delay(50,cancellationToken);}Require(merged,"1GiB assembly completes.");measurements.Add(new{name="multipart-1GiB-completion-observation",seconds=observedCompletion,note="Queue acceptance through first completed status; includes queue/polling, not a pure assembly CPU measurement."});
+            await Measure("multipart-1GiB-download","download",100*MiB,1,total,()=>Download(id,total));
+        });
         await Check("crash-restart-restores-settings-cleans-staging-resets-connections",async()=>{
             await Configure(2,3,786432,1572864);
             var persisted=await client.GetFromJsonAsync<JsonObject>(settingsPath,cancellationToken)??throw new InvalidOperationException("Persisted settings missing.");
             using(var interrupted=await RawUpload.Connect(client.BaseAddress!,apiKey,tenantGuid,certificateHash,8*MiB,cancellationToken)){
                 await interrupted.SendPrefix(cancellationToken);await Until(s=>Number(Direction(s,"upload"),"activeTransfers")==1,"Crash fixture has one active transfer.");
+                firstProcessLastStatistics=await Stats();
                 process.Kill(entireProcessTree:true);await process.WaitForExitAsync(cancellationToken);
             }
             Require(process.Start(),"Restart actual application process.");restartStdout=process.StandardOutput.ReadToEndAsync();restartStderr=process.StandardError.ReadToEndAsync();
@@ -395,7 +507,7 @@ internal static class NetworkVerification
         });
         await Until(s=>new[]{"upload","download"}.All(d=>Number(Direction(s,d),"activeTransfers")==0&&Number(Direction(s,d),"waitingOperations")==0&&Number(Direction(s,d),"outstandingReservations")==0),"Resource counters return to zero.");
         var final=await Stats();var tempFiles=Directory.Exists(Path.Combine(storageRoot,"temp"))?Directory.GetFiles(Path.Combine(storageRoot,"temp"),"*",SearchOption.AllDirectories):[];
-        var report=new{timestampUtc=DateTime.UtcNow,checks,measurements,finalStatistics=final,resources=resources.Snapshot(),remainingApplicationTempFiles=tempFiles.Select(Path.GetFileName).ToArray(),failures,limitations=new[]{"Direct Windows loopback Kestrel HTTPS only; reverse proxy, Linux execution and MSI install/upgrade are not established by this harness.","Client payload, application body bytes and prepaid scheduler grants are measured separately; physical wire/disk I/O and managed allocations unavailable.","Empirical static grant ceiling uses the complete statistics observation window plus declared burst and pre-existing outstanding grants; no broad percentage tolerance."}};
+        var report=new{timestampUtc=DateTime.UtcNow,checks,measurements,firstProcessLastStatistics,finalStatistics=final,resources=resources.Snapshot(),runtimeCounterEvidenceFile=File.Exists(Path.Combine(root,"runtime-counters.json"))?"runtime-counters.json":null,remainingApplicationTempFiles=tempFiles.Select(Path.GetFileName).ToArray(),failures,limitations=new[]{"Direct Windows loopback Kestrel HTTPS only; reverse proxy, Linux execution and MSI install/upgrade are not established by this harness.","Client payload, application body bytes and prepaid scheduler grants are measured separately; physical wire/disk I/O and managed allocations unavailable.","Empirical static grant ceiling uses the complete statistics observation window plus declared burst and pre-existing outstanding grants; no broad percentage tolerance."}};
         await File.WriteAllTextAsync(Path.Combine(root,"verification-results.json"),JsonSerializer.Serialize(report,Json),cancellationToken);
         if (restartStdout is not null)
         {

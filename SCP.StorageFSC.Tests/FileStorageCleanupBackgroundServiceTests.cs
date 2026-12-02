@@ -8,6 +8,37 @@ namespace SCP.StorageFSC.Tests;
 public sealed class FileStorageCleanupBackgroundServiceTests
 {
     [Fact]
+    public async Task DisabledCleanup_ZeroIntervalUsesCancellablePositiveWakeWithoutBusyLoop()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new ManualTransferTimeProvider();
+        await using var provider = new ServiceCollection().BuildServiceProvider();
+        var options = new SystemSettingsRuntimeOptions();
+        options.UpdateCleanup(new() { Enabled = false, InitialDelay = TimeSpan.Zero, Interval = TimeSpan.Zero });
+        using var worker = new FileStorageCleanupBackgroundService(provider.GetRequiredService<IServiceScopeFactory>(), options,
+            NullLogger<FileStorageCleanupBackgroundService>.Instance, clock);
+        await worker.StartAsync(ct).WaitAsync(TimeSpan.FromSeconds(2), ct);
+        await WaitUntilAsync(() => clock.CreatedTimers == 1, ct);
+        Assert.False(worker.ExecuteTask!.IsCompleted);
+        for (var update = 0; update < 1000; update++)
+            options.UpdateCleanup(new() { Enabled = false, InitialDelay = TimeSpan.Zero, Interval = TimeSpan.Zero });
+        Assert.Equal(1, clock.CreatedTimers);
+        await worker.StopAsync(ct).WaitAsync(TimeSpan.FromSeconds(2), ct);
+        Assert.Equal(0, clock.LiveTimers);
+        Assert.False(worker.ExecuteTask.IsFaulted);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= deadline) throw new TimeoutException("The cleanup worker did not schedule its bounded wake.");
+            await Task.Delay(1, ct);
+        }
+    }
+
+    [Fact]
     public async Task StopAsync_WhenWaitingForInterval_CompletesWithoutCanceledTask()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

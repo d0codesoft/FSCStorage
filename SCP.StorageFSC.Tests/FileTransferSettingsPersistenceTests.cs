@@ -23,6 +23,16 @@ public sealed class FileTransferSettingsPersistenceTests : IAsyncDisposable
     private readonly LoggingLevelSwitch _level = new(LogEventLevel.Debug);
     private readonly List<FileTransferSettingsCoordinator> _coordinators = [];
 
+    [Theory]
+    [InlineData(true, "00:00:00.0010000")]
+    [InlineData(false, "00:00:00")]
+    public void CleanupIntervalPolicy_PreservesMinimumEnabledAndDisabledZero(bool enabled, string interval)
+    {
+        var validated = FileTransferSettingsPolicy.Validate(FileTransferSettingsPolicy.Defaults with
+        { CleanupEnabled = enabled, CleanupInterval = interval });
+        Assert.Equal(interval, validated.CleanupInterval);
+    }
+
     [Fact]
     public async Task Migration_PreservesExistingSettingValueExactly()
     {
@@ -143,6 +153,7 @@ public sealed class FileTransferSettingsPersistenceTests : IAsyncDisposable
     [InlineData("logging")]
     [InlineData("bandwidth")]
     [InlineData("delay")]
+    [InlineData("submillisecond")]
     public async Task InvalidCompleteSnapshot_ChangesNeitherPersistenceNorRuntime(string field)
     {
         await InitializeAsync();
@@ -154,6 +165,7 @@ public sealed class FileTransferSettingsPersistenceTests : IAsyncDisposable
             "cleanup" => before.Settings with { CleanupEnabled = true, CleanupInterval = "00:00:00" },
             "logging" => before.Settings with { LogLevelDefault = "999" },
             "delay" => before.Settings with { CleanupInitialDelay = "999.00:00:00" },
+            "submillisecond" => before.Settings with { CleanupEnabled = true, CleanupInterval = "00:00:00.0000001" },
             _ => before.Settings with { UploadBytesPerSecond = 0 }
         };
         await Assert.ThrowsAnyAsync<ArgumentException>(() => service.UpdateFileTransferSettingsAsync(new()

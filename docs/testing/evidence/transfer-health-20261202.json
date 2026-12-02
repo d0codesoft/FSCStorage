@@ -1,0 +1,34 @@
+{
+  "timestampUtc": "2026-12-02T08:54:56.2845425Z",
+  "checks": [
+    {
+      "name": "public-health-ready-and-live-under-occupied-capacity",
+      "passed": true
+    },
+    {
+      "name": "history-window-60",
+      "passed": true
+    },
+    {
+      "name": "history-window-300",
+      "passed": true
+    },
+    {
+      "name": "history-window-900",
+      "passed": true
+    },
+    {
+      "name": "unsupported-history-window400",
+      "passed": true
+    },
+    {
+      "name": "anonymous-monitoring-denied",
+      "passed": true
+    },
+    {
+      "name": "api-token-monitoring-denied-even-admin-token",
+      "passed": true
+    }
+  ],
+  "failures": []
+}

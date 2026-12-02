@@ -22,8 +22,10 @@ internal static class StorageObjectRemoval
             try { _ = File.GetAttributes(physicalPath); }
             catch (FileNotFoundException) { return false; }
             catch (DirectoryNotFoundException) { return false; }
+            var bytes = new FileInfo(physicalPath).Length;
             cancellationToken.ThrowIfCancellationRequested();
             File.Delete(physicalPath);
+            StorageTransferMetrics.RecordReclaimed(bytes);
             logger.LogInformation("Orphaned physical content removed. StoredFileId={StoredFileId}", orphan.Id);
             return true;
         }

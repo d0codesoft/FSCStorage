@@ -1,0 +1,9 @@
+{
+  "startedUtc": "2026-12-02T08:50:26.0819073Z",
+  "endedUtc": "2026-12-02T08:53:33.2402584Z",
+  "collectorExitCode": 0,
+  "forcedStop": false,
+  "filePresent": true,
+  "notes": "One-second System.Runtime observations for the first server process. A crash/restart ends this collection; it does not silently continue onto the new process. Total allocated is approximate cumulative managed bytes, not live heap or physical memory.",
+  "exportInterpretation": "The total_allocated series is exported as By / 1 sec. Its values are allocation rates, not cumulative allocation totals."
+}

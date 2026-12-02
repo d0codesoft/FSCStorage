@@ -64,9 +64,50 @@ P3 maximum sampled working set was 150,028,288 bytes, private memory 71,069,696 
 
 This run omitted the optional profiler to retain the earlier process-memory measurement conditions. Its two extra storage-commit scenarios and ordinary host activity still prevent a statistically controlled memory/performance claim. Scheduler/body counters were not queried at this checkpoint. Separate storage microbenchmarks, deterministic tests and the later operational network run cover additional accounting and allocation domains.
 
+## Final UI-inclusive operational network run
+
+```powershell
+dotnet run --project scripts/TransferVerification/TransferVerification.csproj -c Release -- E:/project_net/FSCStorage/publish/win-x64/scp.filestorage.exe --verify --counters H:/Temp/admin/fsc-diagnostics/dotnet-counters.exe
+```
+
+The [final UI-inclusive run passed all 28 scenarios](evidence/transfer-operational-20261202.json). Its [pre-launch binary manifest](evidence/transfer-operational-binary-20261202.json) records server DLL SHA-256 `E60E2955A7FA4EE9C875949D3958C6FE32DA97199B21E6214F3B895C0BF9A8E1`. The [bandwidth CSV](evidence/transfer-operational-bandwidth-20261202.csv) separates payload, HTTP body, prepaid grants, client duration and the statistics observation window. Every selected static grant window obeyed its configured-rate integral plus declared burst and starting outstanding allowance; no percentage tolerance was applied. Deterministic tests separately prove the scheduler invariant for constant and changing rates.
+
+| Scenario | Limit bytes/s | Client payload bytes/s | HTTP body bytes | Granted bytes |
+|---|---:|---:|---:|---:|
+| 8 MiB upload | 524,288 | 485,922 | 8,388,934 | 9,035,476 |
+| 8 MiB download | 524,288 | 525,877 | 8,388,608 | 8,388,608 |
+| 32 MiB upload | 5,242,880 | 5,204,530 | 33,554,758 | 33,816,538 |
+| Four 8 MiB uploads | 5,242,880 | 5,224,267 | 33,555,736 | 33,716,878 |
+| Four 32 MiB downloads | 10,485,760 | 10,484,385 | 134,217,728 | 134,217,728 |
+| Four 5 MiB resumable parts | 5,242,880 | 5,318,973 | 20,972,220 | 21,071,749 |
+| 128 MiB standard upload | 52,428,800 | 47,596,058 | 134,218,054 | 136,003,108 |
+| 256 MiB multipart upload | 52,428,800 | 52,724,070 | 268,436,204 | 270,984,091 |
+| 1 GiB multipart upload | 52,428,800 | 52,071,422 | 1,073,744,912 | 1,084,903,547 |
+| 1 GiB streamed download | 104,857,600 | 78,401,685 | 1,073,741,824 | 1,073,741,824 |
+
+The 1 GiB fixture used sixteen 64 MiB parts with four requests at a time, then validated the merged public file ID, SHA-256 and streamed download. The upload took 20.620559 seconds; download plus client integrity checks took 13.695392 seconds. Limits are ceilings; the result does not assert that storage, TLS and client hashing can attain the 100 MiB/s download maximum.
+
+The run verified a live reduction to 512 KiB/s (1,156,909 granted bytes over 2.213084 seconds) and an increase to 5 MiB/s (6,392,617 granted bytes over 1.225613 seconds). The latter exceeds the old rate's permitted envelope while respecting the new one. Raw header-only rejections, stalled clients, both actual SDKs, non-admin tenant/token boundaries, one-pass legacy MIME accounting, malformed/storage-failure cleanup, 20 upload clients, 50 download clients and crash/restart recovery also passed. Public liveness/readiness remained successful with capacity occupied; 60/300/900-second monitoring histories were populated, UTC and bounded, and unauthorized monitoring was denied.
+
+During 1,000 live updates over 21.762758 seconds, [21 runtime observations](evidence/transfer-runtime-summary-20261202.json) showed exactly **9 active timers** before, throughout and after the update window. Server handles were 808 before, 806 while the stalled request remained open, and 802 after disconnection. Private memory was 54,489,088 bytes before and 56,344,576 after updates; this retained-memory difference is not a cumulative allocation total. Last-GC committed memory ranged from 17,936,384 to 23,793,664 bytes during the window. The allocation metric is a bytes-per-second series, not cumulative bytes; see its exact exported units and [collector session](evidence/transfer-runtime-counter-session-20261202.json).
+
+Overall sampled peaks were working set 176,566,272 bytes, private memory 80,728,064 bytes and handle count 895. Tracked temporary space peaked at 2,145,910,784 bytes while 1 GiB of persisted parts overlapped the assembly stage. ASP.NET body buffering and legacy DataPath `.tmp_*` files remained zero. Final upload/download active counts, waiting operations and outstanding grants were zero, and application temporary files were empty. The pre-crash and new-process statistics are kept separately because restart intentionally resets process counters. These larger workloads and optional profiler are not a controlled process-memory comparison with the original small-file baseline.
+
+The earlier successful 28-scenario/7-proxy run is preserved under [pre-UI-fix evidence](evidence/pre-ui-fix-20261202/transfer-operational-20261202.json); its binary manifest records the earlier server DLL. The initial 27-scenario operational run remains under [initial evidence](evidence/operational-initial-20261202/results.json). Only the top-level operational/proxy artifacts describe the final UI-inclusive bundle.
+
+## Verified portable reverse proxy
+
+```powershell
+dotnet run --project scripts/TransferVerification/TransferVerification.csproj -c Release -- E:/project_net/FSCStorage/publish/win-x64/scp.filestorage.exe --proxy-quick --nginx H:/Temp/admin/fsc-nginx-portable/nginx-1.31.10/nginx.exe
+```
+
+[Seven proxy scenarios passed](evidence/transfer-proxy-20261202.json) using the [official portable Nginx build](evidence/nginx-distribution-20261202.json), pinned frontend HTTPS HTTP/1.1 and HTTP/2, and HTTPS upstream with fixture-certificate verification and SNI. The fixture trusts forwarded headers only from loopback, overwrites forwarding headers, disables request/response buffering and leaves size enforcement to the application.
+
+The final UI-inclusive proxy bundle records the same server DLL identity as the final direct run in its [binary manifest](evidence/transfer-proxy-binary-20261202.json). The low-rate 8 MiB upload took 17.162321 seconds and finished transport serialization after 13.175095 seconds. Its 8,929,959 prepaid bytes remained below the 9,084,793-byte observation ceiling. Four upload and download clients shared their directional budgets. An occupied-slot request received 429 after sending only its headers and zero body bytes. No proxy client-body or response temporary bytes were observed at 20 ms sampling. These prove the selected proxy/application profile; they do not establish strict physical-wire shaping or Linux Nginx/IIS/ARR deployment behavior. Windows Nginx is documented as a beta implementation with one effective worker.
+
 ## Verification boundaries
 
-The recorded checkpoint establishes direct Windows Kestrel behavior over pinned HTTPS HTTP/1.1 and HTTP/2. Reverse-proxy deployment, Linux execution, Windows Service installation, MSI clean install/upgrade/uninstall, interrupted persistence publication, and final settings recovery are separate acceptance requirements. They must be reported as unverified until exercised. Counter-based deterministic scheduler tests complement the empirical network tests; client throughput alone cannot prove a strict scheduler byte-budget invariant.
+Recorded network evidence covers direct Windows Kestrel and the selected Windows portable Nginx HTTPS-to-HTTPS profile. Linux Nginx, IIS/ARR, Linux execution, Windows Service installation and MSI clean install/upgrade/uninstall remain separate deployment gates. Actual process/settings/staging restart recovery passed; injected transaction/publication failures are documented separately in the acceptance matrix. Deterministic scheduler tests complement empirical network observations; client throughput alone cannot prove a strict byte-budget invariant.
 
 All test credentials, certificates, configuration and raw logs remain in the private temporary workspace printed by the harness. Only sanitized result JSON/CSV is committed. Keep raw private artifacts out of issue attachments and release bundles.
 

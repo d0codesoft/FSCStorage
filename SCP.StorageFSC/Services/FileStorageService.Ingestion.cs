@@ -48,7 +48,6 @@ public sealed partial class FileStorageService : IStagedFileStorageService
                 try { await TryDeleteSingleOrphanFileAsync(previousStoredId.Value, CancellationToken.None); }
                 catch (Exception ex) { _logger.LogWarning(ex, "Replaced content awaits orphan cleanup after a successful commit."); }
             }
-            await QueueUsageAfterCommitAsync(tenantId);
             return SaveFileResult.Ok(Map(result.TenantFile!, result.StoredFile));
         }
         catch (InvalidDataException)
@@ -58,7 +57,7 @@ public sealed partial class FileStorageService : IStagedFileStorageService
         }
         catch (OperationCanceledException) { SetLeaseOutcome(slot, TransferOutcome.Cancelled); throw; }
         catch (TransferLimitExceededException) { SetLeaseOutcome(slot, TransferOutcome.Failed); throw; }
-        catch (UnauthorizedAccessException)
+        catch (SCP.StorageFSC.Data.StorageTenantUnavailableException)
         {
             SetLeaseOutcome(slot, TransferOutcome.Failed);
             return SaveFileResult.Fail(SaveFileStatus.AccessDenied, "auth.tenant_unavailable", "The tenant is unavailable.");
@@ -98,13 +97,32 @@ public sealed partial class FileStorageService : IStagedFileStorageService
             TenantId = session.TenantId, FileGuid = session.UploadId,
             FileName = session.OriginalFileName, IsActive = true
         }, session.UploadId, cancellationToken);
-        await QueueUsageAfterCommitAsync(session.TenantId);
         return result;
     }
 
     private string StagingRoot => Path.Combine(_options.TempPath, "staging");
 
     private async Task<StorageCommitResult> CommitStagedAsync(StagedFile staged, string originalFileName, string? contentType,
+        TenantFile? link, Guid? multipartUploadId, CancellationToken cancellationToken)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var result = StorageMetricResult.Failed;
+        var deduplicated = false;
+        try
+        {
+            var committed = await CommitStagedCoreAsync(staged, originalFileName, contentType, link, multipartUploadId, cancellationToken);
+            deduplicated = committed.Deduplicated;
+            result = StorageMetricResult.Completed;
+            return committed;
+        }
+        catch (OperationCanceledException) { result = StorageMetricResult.Cancelled; throw; }
+        finally
+        {
+            StorageTransferMetrics.RecordCommit(staged.Size, System.Diagnostics.Stopwatch.GetTimestamp() - started, deduplicated, result);
+        }
+    }
+
+    private async Task<StorageCommitResult> CommitStagedCoreAsync(StagedFile staged, string originalFileName, string? contentType,
         TenantFile? link, Guid? multipartUploadId, CancellationToken cancellationToken)
     {
         var fileName = FileStoragePathBuilder.NormalizeFileName(originalFileName);
@@ -126,8 +144,7 @@ public sealed partial class FileStorageService : IStagedFileStorageService
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             // Publish the verified complete file first. An interrupted/failed database commit
             // can leave an unreferenced physical object, never a new link to a missing object.
-            File.Move(staged.TemporaryPath, destination, overwrite: true);
-            staged.DetachPath();
+            await StorageFilePublisher.PublishAsync(staged, destination, cancellationToken);
         }
         var candidate = new StoredFile
         {
@@ -143,12 +160,6 @@ public sealed partial class FileStorageService : IStagedFileStorageService
         _logger.LogInformation("File commit completed. Deduplicated={Deduplicated}, PayloadBytes={PayloadBytes}, Multipart={Multipart}",
             committed.Deduplicated, staged.Size, multipartUploadId.HasValue);
         return committed;
-    }
-
-    private async Task QueueUsageAfterCommitAsync(Guid tenantId)
-    {
-        try { await _backgroundTaskQueue.QueueAsync(FileStorageBackgroundTask.UpdateSizeTenantStorageUsage(tenantId), CancellationToken.None); }
-        catch (Exception ex) { _logger.LogWarning(ex, "Storage usage refresh could not be queued after a successful file commit."); }
     }
 
     private static void SetLeaseOutcome(IAsyncDisposable? slot, TransferOutcome outcome)

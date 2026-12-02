@@ -1,0 +1,31 @@
+{
+  "capturedUtc": "2026-12-02T09:34:34.4872485Z",
+  "fileVersion": "1.0.1.0",
+  "productVersion": "1.0.1\u002Bef86b6eb759214131a82d1cfa79e53db4ecd24d8",
+  "files": [
+    {
+      "file": "scp.filestorage.exe",
+      "sha256": "793CD5BF28D49637E0BA7DD90A3B600B596DD4BA679CB6BE22EAFA9879EE093A",
+      "bytes": 73728,
+      "lastWriteUtc": "2026-12-02T09:33:13.6593104Z"
+    },
+    {
+      "file": "scp.filestorage.dll",
+      "sha256": "E60E2955A7FA4EE9C875949D3958C6FE32DA97199B21E6214F3B895C0BF9A8E1",
+      "bytes": 1551872,
+      "lastWriteUtc": "2026-12-02T09:33:13.6481428Z"
+    },
+    {
+      "file": "scp.filestorage.deps.json",
+      "sha256": "9ED44A14362C3544943CD77ACB782F48B679519BF9AD30081C2220855750596E",
+      "bytes": 79578,
+      "lastWriteUtc": "2026-12-02T09:33:14.5608756Z"
+    },
+    {
+      "file": "scp.filestorage.runtimeconfig.json",
+      "sha256": "9269E3BA45BE39174911F1B4544B9496B9F62004C7DD3E251081AF26A9100F88",
+      "bytes": 499,
+      "lastWriteUtc": "2026-12-02T09:33:14.5608756Z"
+    }
+  ]
+}

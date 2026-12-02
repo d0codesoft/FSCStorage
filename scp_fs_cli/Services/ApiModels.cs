@@ -145,7 +145,7 @@ namespace scp_fs_cli.Services
         [property: JsonPropertyName("category")] string? Category,
         [property: JsonPropertyName("externalKey")] string? ExternalKey,
         [property: JsonPropertyName("contentType")] string? ContentType,
-        [property: JsonPropertyName("filestoreStateCompress")] FilestoreStateCompress FilestoreStateCompress,
+        [property: JsonPropertyName("stateCompress")] FilestoreStateCompress FilestoreStateCompress,
         [property: JsonPropertyName("fileSize")] long FileSize,
         [property: JsonPropertyName("sha256")] string Sha256,
         [property: JsonPropertyName("crc32")] string Crc32,

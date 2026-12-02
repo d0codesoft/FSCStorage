@@ -164,6 +164,10 @@ builder.Services.AddScoped<IMultipartUploadBackgroundTaskProcessor, MultipartUpl
 builder.Services.AddScoped<IFileStorageMultipartService, FileStorageMultipartService>();
 builder.Services.AddScoped<MultipartUploadExpirationService>();
 builder.Services.AddSingleton<StorageRecoveryState>();
+builder.Services.AddSingleton<StorageIntegrityState>();
+builder.Services.AddSingleton<IStorageFreeSpaceProbe, StorageFreeSpaceProbe>();
+builder.Services.AddSingleton<TransferMonitoringService>();
+builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<TransferMonitoringService>());
 builder.Services.AddScoped<StorageRecoveryService>();
 builder.Services.AddHostedService<StorageRecoveryBackgroundService>();
 builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
@@ -191,6 +195,7 @@ await app.InitializeAdminTokenAsync();
 
 app.UseTransportSecurity();
 app.UseApplicationRequestLogging();
+app.UseMiddleware<TransferHttpMetricsMiddleware>();
 app.UseApplicationExceptionHandling();
 app.UseMiddleware<AuthenticationRequestLimitsMiddleware>();
 
@@ -207,6 +212,13 @@ app.UseApiTokenAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapGet("/health/live", () => Results.Json(new { status = "Healthy" })).AllowAnonymous();
+app.MapGet("/health/ready", (TransferMonitoringService monitoring) =>
+{
+    var health = monitoring.GetSnapshot().Health;
+    return Results.Json(new { status = health.Readiness, health.DiagnosticsDegraded, health.ReasonCodes },
+        statusCode: health.Readiness == "Ready" ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
+}).AllowAnonymous();
 app.MapFallbackToFile("index.html");
 
 app.Lifetime.ApplicationStopping.Register(() =>

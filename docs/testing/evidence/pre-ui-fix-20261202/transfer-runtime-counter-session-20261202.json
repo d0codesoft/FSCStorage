@@ -1,0 +1,8 @@
+{
+  "startedUtc": "2026-12-02T09:22:46.7680593Z",
+  "endedUtc": "2026-12-02T09:26:53.0405262Z",
+  "collectorExitCode": 0,
+  "forcedStop": false,
+  "filePresent": true,
+  "notes": "One-second System.Runtime observations for the first server process. A crash/restart ends this collection; it does not silently continue onto the new process. The underlying allocation instrument is cumulative, but dotnet-counters exports it as a normalized bytes-per-second series; follow each exported name/unit. It is not live heap or physical memory."
+}

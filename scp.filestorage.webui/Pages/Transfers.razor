@@ -1,0 +1,279 @@
+@page "/transfers"
+@attribute [Authorize(Roles = "Admin")]
+@implements IAsyncDisposable
+@using System.Globalization
+@inject TransferMonitoringClient Monitoring
+
+<PageTitle>File transfers</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <h1>File transfers</h1>
+        <p>Live aggregate throughput and transfer capacity. Process totals reset after a restart.</p>
+    </div>
+    <div class="button-row" style="align-items:center">
+        <label for="transfer-window">Window</label>
+        <select id="transfer-window" class="form-select" value="@view.WindowSeconds" @onchange="ChangeWindowAsync" style="width:auto">
+            <option value="60">1 minute</option>
+            <option value="300">5 minutes</option>
+            <option value="900">15 minutes</option>
+        </select>
+        <label for="transfer-refresh">Refresh</label>
+        <select id="transfer-refresh" class="form-select" value="@refreshSeconds" @onchange="ChangeRefreshAsync" style="width:auto">
+            <option value="1">1 second</option>
+            <option value="2">2 seconds</option>
+        </select>
+        <RadzenButton Icon="refresh" title="Refresh transfer statistics" aria-label="Refresh transfer statistics" Click="RefreshAsync"
+                      Disabled="@view.IsRefreshing" ButtonStyle="ButtonStyle.Light" />
+    </div>
+</div>
+
+@if (view.Error is not null)
+{
+    <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" Shade="Shade.Lighter">@view.Error</RadzenAlert>
+}
+@if (view.Snapshot is not { } snapshot)
+{
+    @if (view.IsRefreshing) { <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" /> }
+}
+else
+{
+    <RadzenCard class="details-panel" style="margin-bottom:1rem">
+        <div class="details-header">
+            <h2>Process status</h2>
+            <RadzenBadge Text="@snapshot.Health.Readiness" BadgeStyle="@(IsReady(snapshot) ? BadgeStyle.Success : BadgeStyle.Warning)" />
+        </div>
+        <dl class="details-grid">
+            <dt>Scope</dt><dd>@snapshot.Scope</dd>
+            <dt>Configuration</dt><dd>@snapshot.Configuration.Status · saved @snapshot.Configuration.PersistedRevision · applied @snapshot.Configuration.AppliedRevision</dd>
+            <dt>Response UTC</dt><dd>@Utc(snapshot.UpdatedUtc)</dd>
+            <dt>Sample UTC</dt><dd>@Utc(snapshot.SampledUtc)</dd>
+            <dt>Measurement interval</dt><dd>@(snapshot.HasMeasuredSample ? Seconds(snapshot.SampleIntervalSeconds) : "Collecting the first measured interval")</dd>
+            <dt>Liveness</dt><dd>@snapshot.Health.Liveness</dd>
+            <dt>Diagnostics</dt><dd>@(snapshot.Health.DiagnosticsDegraded ? "Degraded" : "Healthy")</dd>
+            <dt>Storage access</dt><dd>@(snapshot.Health.StorageWritable ? "Writable" : "Unavailable")</dd>
+            <dt>Temporary space free</dt><dd>@(snapshot.Health.TemporaryStorageFreeBytes.HasValue ? Bytes(snapshot.Health.TemporaryStorageFreeBytes.Value) : "—")</dd>
+        </dl>
+        @if (snapshot.Configuration.Status != "Applied" || snapshot.Configuration.AppliedRevision != snapshot.Configuration.PersistedRevision)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" Shade="Shade.Lighter">Saved and applied configuration differ. Live transfer limits below show the currently applied state.</RadzenAlert>
+        }
+        @if (snapshot.Health.ReasonCodes.Length > 0)
+        {
+            <p role="status">Degradation: @string.Join(", ", snapshot.Health.ReasonCodes.Select(Reason))</p>
+        }
+        @if (view.SnapshotWindowSeconds != view.WindowSeconds)
+        {
+            <p role="status">Updating the selected window; the last response remains visible.</p>
+        }
+    </RadzenCard>
+
+    <section class="chart-grid" aria-label="Measured transfer throughput in MiB per second">
+        <RadzenCard class="chart-panel">
+            <h2>Upload · MiB/s</h2>
+            <RadzenChart Style="height:280px">
+                <RadzenLineSeries Data="@snapshot.History" CategoryProperty="TimestampUtc" ValueProperty="UploadMiBPerSecond" Title="Measured" Stroke="#1d4ed8" />
+                <RadzenLineSeries Data="@snapshot.History" CategoryProperty="TimestampUtc" ValueProperty="UploadLimitMiBPerSecond" Title="Configured limit" Stroke="#b45309" LineType="LineType.Dashed" />
+                <RadzenCategoryAxis Formatter="ChartUtc" />
+                <RadzenValueAxis Formatter="ChartRate" />
+                <RadzenLegend Visible="true" />
+            </RadzenChart>
+            @if (snapshot.History.Count == 0) { <p class="secondary-cell">Waiting for real measured samples.</p> }
+        </RadzenCard>
+        <RadzenCard class="chart-panel">
+            <h2>Download · MiB/s</h2>
+            <RadzenChart Style="height:280px">
+                <RadzenLineSeries Data="@snapshot.History" CategoryProperty="TimestampUtc" ValueProperty="DownloadMiBPerSecond" Title="Measured" Stroke="#047857" />
+                <RadzenLineSeries Data="@snapshot.History" CategoryProperty="TimestampUtc" ValueProperty="DownloadLimitMiBPerSecond" Title="Configured limit" Stroke="#b45309" LineType="LineType.Dashed" />
+                <RadzenCategoryAxis Formatter="ChartUtc" />
+                <RadzenValueAxis Formatter="ChartRate" />
+                <RadzenLegend Visible="true" />
+            </RadzenChart>
+            @if (snapshot.History.Count == 0) { <p class="secondary-cell">Waiting for real measured samples.</p> }
+        </RadzenCard>
+    </section>
+    <p class="secondary-cell">Application body throughput. Upload accounting includes multipart framing; transport and proxy buffering can affect wire throughput. Charts contain server samples only, with up to 60 points in the selected window.</p>
+
+    <section class="chart-grid" aria-label="Transfer counters">
+        @foreach (var direction in Directions(snapshot))
+        {
+            <RadzenCard class="details-panel">
+                <div class="details-header">
+                    <h2>@direction.Name</h2>
+                    <RadzenBadge Text="@(direction.Data.ActiveTransfers + " / " + direction.Data.ConcurrencyLimit + " active")"
+                                 BadgeStyle="@(direction.Data.ExcessTransfers > 0 ? BadgeStyle.Warning : BadgeStyle.Info)" />
+                </div>
+                <dl class="details-grid">
+                    <dt>Measured throughput</dt><dd>@(snapshot.HasMeasuredSample ? Rate(direction.Data.MeasuredMiBPerSecond) : "—")</dd>
+                    <dt>Bandwidth limit</dt><dd>@Rate(direction.Data.LimitMiBPerSecond) · @Count(direction.Data.BandwidthLimit) B/s</dd>
+                    <dt>Active / limit</dt><dd>@Count(direction.Data.ActiveTransfers) / @Count(direction.Data.ConcurrencyLimit)</dd>
+                    <dt>Available slots</dt><dd>@Count(direction.Data.AvailableSlots)</dd>
+                    <dt>Excess active transfers</dt><dd>@Count(direction.Data.ExcessTransfers)</dd>
+                    <dt>Waiting operations</dt><dd>@Count(direction.Data.WaitingOperations)</dd>
+                    <dt>Admitted</dt><dd>@Count(direction.Data.Admitted)</dd>
+                    <dt>Rejected</dt><dd>@Count(direction.Data.Rejected)</dd>
+                    <dt>Completed</dt><dd>@Count(direction.Data.Completed)</dd>
+                    <dt>Failed</dt><dd>@Count(direction.Data.Failed)</dd>
+                    <dt>Cancelled</dt><dd>@Count(direction.Data.Cancelled)</dd>
+                    <dt>Body bytes</dt><dd>@Bytes(direction.Data.ConsumedBytes)</dd>
+                    <dt>Granted byte budget</dt><dd>@Bytes(direction.Data.GrantedBytes)</dd>
+                    <dt>Unused charged bytes</dt><dd>@Bytes(direction.Data.UnusedChargedBytes)</dd>
+                    <dt>Outstanding reservations</dt><dd>@Count(direction.Data.OutstandingReservations)</dd>
+                    <dt>Outstanding bytes</dt><dd>@Bytes(direction.Data.OutstandingBytes)</dd>
+                    <dt>Burst capacity</dt><dd>@Bytes(direction.Data.BurstCapacityBytes)</dd>
+                </dl>
+            </RadzenCard>
+        }
+    </section>
+
+    <section class="chart-grid" aria-label="Storage and recovery">
+        <RadzenCard class="details-panel">
+            <h2>Storage processing</h2>
+            @if (snapshot.Storage is { } storage)
+            {
+                <dl class="details-grid">
+                    <dt>Committed files</dt><dd>@Count(storage.CommittedFiles)</dd>
+                    <dt>Deduplicated files</dt><dd>@Count(storage.DeduplicatedFiles)</dd>
+                    <dt>Failed commits</dt><dd>@Count(storage.FailedCommits)</dd>
+                    <dt>Committed payload</dt><dd>@Bytes(storage.CommittedPayloadBytes)</dd>
+                    <dt>Registered part bytes</dt><dd>@Bytes(storage.MultipartPartBytes)</dd>
+                    <dt>Staged bytes</dt><dd>@Bytes(storage.StagedBytes)</dd>
+                    <dt>Hashed bytes</dt><dd>@Bytes(storage.HashedBytes)</dd>
+                    <dt>Assembled bytes</dt><dd>@Bytes(storage.MergedBytes)</dd>
+                    <dt>Active staging files</dt><dd>@Count(storage.ActiveTemporaryFiles)</dd>
+                    <dt>Active staging bytes</dt><dd>@Bytes(storage.ActiveTemporaryBytes)</dd>
+                    <dt>Staging files created</dt><dd>@Count(storage.TotalTemporaryFilesCreated)</dd>
+                    <dt>Staging files deleted</dt><dd>@Count(storage.TotalTemporaryFilesDeleted)</dd>
+                    <dt>Staging / hashing time</dt><dd>@Seconds(storage.StagingSeconds) / @Seconds(storage.HashingSeconds)</dd>
+                    <dt>Assembly / commit time</dt><dd>@Seconds(storage.MergeSeconds) / @Seconds(storage.CommitSeconds)</dd>
+                    <dt>Reclaimed files / bytes</dt><dd>@Count(storage.ReclaimedFiles) / @Bytes(storage.ReclaimedBytes)</dd>
+                </dl>
+                <p class="secondary-cell">Storage work and logical payload counts are separate from network throughput. Published staging files transfer ownership and do not count as deleted staging files.</p>
+            }
+            else { <p class="secondary-cell">Storage statistics are unavailable in this response.</p> }
+        </RadzenCard>
+        <RadzenCard class="details-panel">
+            <h2>Recovery and integrity</h2>
+            @if (snapshot.Recovery is { } recovery)
+            {
+                <dl class="details-grid">
+                    <dt>Recovery UTC</dt><dd>@Utc(recovery.UpdatedUtc)</dd>
+                    <dt>Last pass reclaimed</dt><dd>@Count(recovery.ReclaimedFiles) files · @Bytes(recovery.ReclaimedBytes)</dd>
+                    <dt>Recovery failures</dt><dd>@Count(recovery.Failures)</dd>
+                </dl>
+            }
+            else { <p class="secondary-cell">Recovery statistics are unavailable in this response.</p> }
+            @if (snapshot.Integrity is { } integrity)
+            {
+                <dl class="details-grid">
+                    <dt>Integrity</dt><dd>@(integrity.IsConsistent.HasValue ? integrity.IsConsistent.Value ? "Consistent" : "Degraded" : "Unverified")</dd>
+                    <dt>Checked UTC</dt><dd>@Utc(integrity.CheckedUtc)</dd>
+                    <dt>Missing files</dt><dd>@Count(integrity.MissingFiles)</dd>
+                    <dt>Hash / size mismatches</dt><dd>@Count(integrity.HashMismatches) / @Count(integrity.SizeMismatches)</dd>
+                    <dt>Reference mismatches</dt><dd>@Count(integrity.ReferenceCountMismatches)</dd>
+                    <dt>Unregistered files</dt><dd>@Count(integrity.OrphanFiles)</dd>
+                </dl>
+            }
+            else { <p class="secondary-cell">Integrity has not been verified in this response.</p> }
+        </RadzenCard>
+    </section>
+}
+
+@code {
+    private readonly TransferMonitoringViewState view = new();
+    private readonly CancellationTokenSource stop = new();
+    private PeriodicTimer? timer;
+    private Task? polling;
+    private int refreshSeconds = 2;
+    private int disposed;
+    private int refreshGeneration;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var generation = Volatile.Read(ref refreshGeneration);
+        await RefreshAsync();
+        // An interval change can start a replacement loop while the initial HTTP request
+        // is outstanding. That change owns startup; initialization must not add another.
+        if (generation == Volatile.Read(ref refreshGeneration)) StartPolling();
+    }
+
+    private void StartPolling()
+    {
+        if (Volatile.Read(ref disposed) != 0 || timer is not null) return;
+        timer = new PeriodicTimer(TimeSpan.FromSeconds(refreshSeconds));
+        polling = PollAsync(timer);
+    }
+
+    private async Task PollAsync(PeriodicTimer current)
+    {
+        try
+        {
+            while (await current.WaitForNextTickAsync(stop.Token))
+                await InvokeAsync(async () =>
+                {
+                    await RefreshAsync();
+                    if (!stop.IsCancellationRequested) StateHasChanged();
+                });
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (Volatile.Read(ref disposed) != 0) return;
+        try { await view.RefreshAsync(Monitoring, stop.Token); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+    }
+
+    private async Task ChangeWindowAsync(ChangeEventArgs change)
+    {
+        if (!int.TryParse(change.Value?.ToString(), out var window) || window is not (60 or 300 or 900)) return;
+        view.WindowSeconds = window;
+        await RefreshAsync();
+    }
+
+    private async Task ChangeRefreshAsync(ChangeEventArgs change)
+    {
+        if (!int.TryParse(change.Value?.ToString(), out var seconds) || seconds is not (1 or 2) || seconds == refreshSeconds) return;
+        var generation = Interlocked.Increment(ref refreshGeneration);
+        refreshSeconds = seconds;
+        var previousTimer = timer;
+        var previousPolling = polling;
+        timer = null;
+        previousTimer?.Dispose();
+        if (previousPolling is not null) await previousPolling;
+        if (generation == Volatile.Read(ref refreshGeneration)) StartPolling();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        stop.Cancel();
+        timer?.Dispose();
+        if (polling is not null) await polling;
+        stop.Dispose();
+    }
+
+    private static IEnumerable<(string Name, TransferDirectionModel Data)> Directions(TransferMonitoringSnapshotModel snapshot) =>
+        [("Uploads", snapshot.Upload), ("Downloads", snapshot.Download)];
+    private static bool IsReady(TransferMonitoringSnapshotModel snapshot) => snapshot.Health.Readiness == "Ready" && !snapshot.Health.DiagnosticsDegraded;
+    private static string Reason(string code) => code switch
+    {
+        "ApplicationStopping" => "Application stopping",
+        "ConfigurationPending" => "Configuration publication pending",
+        "SamplerFailure" => "Sampling is recovering",
+        "StorageUnavailable" => "Storage path unavailable",
+        "TemporaryStorageLowSpace" => "Temporary storage is low",
+        "StorageIntegrityFailure" => "Stored content needs attention",
+        "CleanupPending" => "Cleanup pending",
+        "StorageDiagnosticsPending" => "Storage diagnostics pending",
+        _ => code
+    };
+    private static string Count(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
+    private static string Bytes(long value) => Count(value) + " B";
+    private static string Rate(double mib) => mib.ToString("N2", CultureInfo.InvariantCulture) + " MiB/s";
+    private static string Seconds(double seconds) => seconds.ToString("N3", CultureInfo.InvariantCulture) + " s";
+    private static string Utc(DateTime? value) => value?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "—";
+    private static string ChartUtc(object value) => TransferMonitoringDisplay.AxisUtc(value);
+    private static string ChartRate(object value) => Convert.ToDouble(value, CultureInfo.InvariantCulture).ToString("N2", CultureInfo.InvariantCulture);
+}

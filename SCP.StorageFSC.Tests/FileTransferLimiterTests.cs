@@ -459,6 +459,7 @@ public sealed class FileTransferLimiterTests
         var waiting = limiter.ReserveUploadAsync(100, Token).AsTask();
         clock.Advance(TimeSpan.FromMilliseconds(100));
         using var granted = await waiting;
+        limiter.FlushMeasurements();
         await Task.WhenAll(snapshots);
         Assert.True(callbacksObserved > 0);
         Assert.Equal(0, blockedCallbacks);

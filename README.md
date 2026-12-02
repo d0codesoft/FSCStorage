@@ -13,6 +13,8 @@ The service is built with ASP.NET Core and is intended to be easy to run as a sm
 
 See [TLS deployment](docs/transport-security.md) and [security changes and upgrade notes](doc/security-review.md) before upgrading or deploying.
 
+Administrators can set shared upload/download bandwidth and parallel-transfer limits in **Settings**, and view real throughput, queues and health in **Transfers**. See [controls and monitoring](docs/architecture/transfer-monitoring.md), [client/error behavior](docs/api/file-transfer-clients.md) and the [acceptance report](docs/testing/file-transfer-final-report.md). MSI production readiness remains blocked by WIX7015; application test success does not imply installer acceptance.
+
 ## Core Principles
 
 - **Tenant isolation**: every file belongs to a tenant and is accessed through the tenant context resolved from request headers.
@@ -59,7 +61,7 @@ Token permissions:
 - `CanRead`: list, inspect, and download files.
 - `CanWrite`: upload files and create tenant tokens.
 - `CanDelete`: delete tenant file links.
-- `IsAdmin`: manage tenants, manage all tokens, and run administrative operations.
+- `IsAdmin`: privileged file-API context where explicitly supported; it does not grant access to web-user-only administration routes.
 
 On first startup, if no admin token exists, the service creates `admin.conf` under the configured `Paths:BasePath` with access restricted to the service identity and administrators. This file contains the bootstrap administrator name and token:
 
@@ -78,25 +80,28 @@ File storage:
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `POST` | `/api/FileStorage/upload` | Upload a file for the current tenant. Uses multipart form data. |
-| `GET` | `/api/FileStorage` | List current tenant files. |
-| `GET` | `/api/FileStorage/{fileGuid}` | Get file metadata. |
-| `GET` | `/api/FileStorage/{fileGuid}/download` | Download file content. |
-| `DELETE` | `/api/FileStorage/{fileGuid}` | Delete tenant file link. |
-| `POST` | `/api/FileStorage/cleanup-orphans` | Remove orphan physical files. Admin only. |
+| `POST` | `/api/files` | Upload a file for the current tenant using bounded streaming multipart data. |
+| `GET` | `/api/files` | List current tenant files. |
+| `GET` | `/api/files/{fileGuid}/metadata` | Get file metadata. |
+| `GET` | `/api/files/{fileGuid}` | Stream file content. |
+| `DELETE` | `/api/files/{fileGuid}` | Delete tenant file link. |
+| `GET` | `/api/multipart/capabilities` | Discover current part-size and part-count bounds with upload permission. |
 
-Administration:
+Administration uses an authenticated web-user session and applicable administrator/tenant permissions. API keys do not bypass that boundary:
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `/api/admin/tenants` | List tenants. Admin only. |
-| `POST` | `/api/admin/tenants` | Create tenant. Admin only. |
-| `GET` | `/api/admin/tenant/me` | Get current tenant. |
-| `GET` | `/api/admin/tenants/{tenantId}` | Get tenant by id. Admin only. |
-| `POST` | `/api/admin/tenants/{tenantId}/disable` | Disable tenant. Admin only. |
-| `GET` | `/api/admin/tenants/{tenantId}/tokens` | List tenant tokens. |
-| `POST` | `/api/admin/tokens` | Create API token. |
-| `POST` | `/api/admin/tokens/{tokenId}/revoke` | Revoke API token. |
+| `GET` | `/ui-api/tenants` | List accessible tenants. |
+| `POST` | `/ui-api/tenants` | Create tenant. Admin only. |
+| `GET` | `/ui-api/tenant/me` | Get current tenant. |
+| `GET` | `/ui-api/tenants/{tenantId}` | Get accessible tenant by GUID. |
+| `POST` | `/ui-api/tenants/{tenantId}/disable` | Disable tenant. Admin only. |
+| `GET` | `/ui-api/tenants/{tenantId}/api-tokens` | List accessible tenant tokens. |
+| `POST` | `/ui-api/api-tokens` | Create API token. Admin only. |
+| `POST` | `/ui-api/tokens/{tokenId}/revoke` | Revoke API token. |
+| `GET` / `PUT` | `/ui-api/settings/file-transfer` | Atomic complete settings and revision. Admin only. |
+| `GET` | `/ui-api/transfers` | Measured transfer statistics/history. Admin only. |
+| `POST` | `/ui-api/system/cleanup-orphans` | Remove orphan physical files. Admin only. |
 
 ## Installation
 
@@ -192,30 +197,12 @@ sudo journalctl -u fsc-storage.service -f
 
 ## Basic Usage
 
-Create a tenant:
-
-```bash
-curl -X POST "https://localhost:5001/api/admin/tenants" \
-  -H "Content-Type: application/json" \
-  -H "X-Api-Key: <admin-token>" \
-  -H "X-Tenant-Id: <admin-tenant-guid>" \
-  -d "{\"name\":\"Customer A\"}"
-```
-
-Create a token for a tenant:
-
-```bash
-curl -X POST "https://localhost:5001/api/admin/tokens" \
-  -H "Content-Type: application/json" \
-  -H "X-Api-Key: <admin-token>" \
-  -H "X-Tenant-Id: <admin-tenant-guid>" \
-  -d "{\"tenantId\":2,\"name\":\"Customer A writer\",\"canRead\":true,\"canWrite\":true,\"canDelete\":true}"
-```
+Create the tenant and its API token in the authenticated web admin console. Tenant/token administration uses the web-user boundary; file API keys do not authorize those administration endpoints. Preserve the generated token securely and grant only the required read/write/delete permissions.
 
 Upload a file:
 
 ```bash
-curl -X POST "https://localhost:5001/api/FileStorage/upload" \
+curl -X POST "https://localhost:5771/api/files" \
   -H "X-Api-Key: <tenant-token>" \
   -H "X-Tenant-Id: <tenant-guid>" \
   -F "file=@./document.pdf" \
@@ -226,7 +213,7 @@ curl -X POST "https://localhost:5001/api/FileStorage/upload" \
 Download a file:
 
 ```bash
-curl -L "https://localhost:5001/api/FileStorage/<file-guid>/download" \
+curl "https://localhost:5771/api/files/<file-guid>" \
   -H "X-Api-Key: <tenant-token>" \
   -H "X-Tenant-Id: <tenant-guid>" \
   -o document.pdf

@@ -100,7 +100,7 @@ else
                             <RadzenTextBox id="cleanup-interval" @bind-Value="editor.Values.CleanupInterval" Style="width:100%" />
                         </div>
                     </div>
-                    <p class="secondary-cell">Durations use days.hours:minutes:seconds. Maximum: @TimeSpan.FromMilliseconds(editor.Constraints.MaxDelayMilliseconds). The enabled cleanup interval must be positive.</p>
+                    <p class="secondary-cell">Durations use days.hours:minutes:seconds. Maximum: @TimeSpan.FromMilliseconds(editor.Constraints.MaxDelayMilliseconds). Enabled cleanup interval minimum: @editor.Constraints.MinCleanupIntervalMilliseconds ms.</p>
 
                     <h3>Logging</h3>
                     <div class="admin-form-grid">

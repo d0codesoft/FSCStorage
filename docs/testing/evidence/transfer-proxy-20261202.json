@@ -1,0 +1,108 @@
+{
+  "timestampUtc": "2026-12-02T09:35:27.1398786Z",
+  "checks": [
+    {
+      "name": "proxy-single-upload-budget-integrity-backpressure",
+      "passed": true
+    },
+    {
+      "name": "proxy-single-download-budget-integrity",
+      "passed": true
+    },
+    {
+      "name": "proxy-four-uploads-share-aggregate-budget",
+      "passed": true
+    },
+    {
+      "name": "proxy-four-downloads-share-aggregate-budget",
+      "passed": true
+    },
+    {
+      "name": "proxy-http2-chunked-frontend-streaming",
+      "passed": true
+    },
+    {
+      "name": "proxy-occupied-slot-rejects-headers-with-zero-body",
+      "passed": true
+    },
+    {
+      "name": "proxy-does-not-spool-request-or-response-bodies",
+      "passed": true
+    }
+  ],
+  "measurements": [
+    {
+      "name": "proxy-single-upload",
+      "configuredBytesPerSecond": 524288,
+      "payloadBytes": 8388608,
+      "concurrency": 1,
+      "seconds": 17.1623213,
+      "observationWindowSeconds": 17.2278699,
+      "clientPayloadBytesPerSecond": 488780.50080556417,
+      "applicationBodyBytes": 8388928,
+      "schedulerGrantedBytes": 8929959,
+      "burstCapacityBytes": 52428,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 9084793.4541312,
+      "grantedBudgetPassed": true
+    },
+    {
+      "name": "proxy-single-download",
+      "configuredBytesPerSecond": 524288,
+      "payloadBytes": 8388608,
+      "concurrency": 1,
+      "seconds": 17.9999765,
+      "observationWindowSeconds": 18.0207513,
+      "clientPayloadBytesPerSecond": 466034.3862115598,
+      "applicationBodyBytes": 8388608,
+      "schedulerGrantedBytes": 8388608,
+      "burstCapacityBytes": 52428,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 9500491.6575744,
+      "grantedBudgetPassed": true
+    },
+    {
+      "name": "proxy-four-uploads",
+      "configuredBytesPerSecond": 5242880,
+      "payloadBytes": 8388608,
+      "concurrency": 4,
+      "seconds": 1.6147185,
+      "observationWindowSeconds": 1.637023,
+      "clientPayloadBytesPerSecond": 5195090.042010419,
+      "applicationBodyBytes": 8389888,
+      "schedulerGrantedBytes": 8457032,
+      "burstCapacityBytes": 524288,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 9107003.14624,
+      "grantedBudgetPassed": true
+    },
+    {
+      "name": "proxy-four-downloads",
+      "configuredBytesPerSecond": 10485760,
+      "payloadBytes": 8388608,
+      "concurrency": 4,
+      "seconds": 0.7165764,
+      "observationWindowSeconds": 0.7400567,
+      "clientPayloadBytesPerSecond": 11706508.894236539,
+      "applicationBodyBytes": 8388608,
+      "schedulerGrantedBytes": 8388608,
+      "burstCapacityBytes": 1048576,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 8808632.942592,
+      "grantedBudgetPassed": true
+    }
+  ],
+  "lowUploadSerializationSeconds": 13.175095,
+  "peakClientBodyTemporaryBytes": 0,
+  "peakResponseTemporaryBytes": 0,
+  "frontend": "Pinned HTTPS HTTP/1.1 and HTTP/2",
+  "upstream": "Verified HTTPS with fixture certificate trust and SNI localhost; HTTP/1.1",
+  "requestBuffering": false,
+  "responseBuffering": false,
+  "failures": [],
+  "limitations": [
+    "Windows portable Nginx is a beta implementation with one effective worker; this does not verify Linux Nginx/IIS/ARR.",
+    "Application grant/body accounting is distinct from transport buffering and physical-wire throughput. Client serialization timing is backpressure evidence, not exact server consumption.",
+    "Proxy body spooling is sampled every20ms; short zero-length file lifetimes may be missed."
+  ]
+}

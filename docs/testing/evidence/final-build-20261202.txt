@@ -1,0 +1,38 @@
+  Determining projects to restore...
+  Restored E:\project_net\FSCStorage\installer\FSCStorage.InstallerTool\FSCStorage.InstallerTool.csproj (in 44 ms).
+  Restored E:\project_net\FSCStorage\fsc_adm_cli\fsc_adm_cli.csproj (in 48 ms).
+  Restored E:\project_net\FSCStorage\SCP.StorageFSC\scp.filestorage.csproj (in 57 ms).
+  4 of 7 projects are up-to-date for restore.
+  scp_fs_cli -> E:\project_net\FSCStorage\bin\Release\net11.0\scp_fs_cli.dll
+  FSCStorage.InstallerTool -> E:\project_net\FSCStorage\bin\Release\net11.0\FSCStorage.InstallerTool.dll
+  fsc_adm_cli -> E:\project_net\FSCStorage\bin\Release\net11.0\fsc_adm_cli.dll
+  scp.filestorage.webui -> E:\project_net\FSCStorage\bin\Release\net11.0\scp.filestorage.webui.dll
+  scp.filestorage.webui (Blazor output) -> E:\project_net\FSCStorage\bin\Release\net11.0\wwwroot
+  scp.filestorage -> E:\project_net\FSCStorage\bin\Release\net11.0\scp.filestorage.dll
+  SCP.StorageFSC.Tests -> E:\project_net\FSCStorage\bin\Release\net11.0\SCP.StorageFSC.Tests.dll
+    Determining projects to restore...
+    Restored E:\project_net\FSCStorage\SCP.StorageFSC\scp.filestorage.csproj (in 350 ms).
+    1 of 2 projects are up-to-date for restore.
+    scp.filestorage.webui -> E:\project_net\FSCStorage\bin\Release\net11.0\scp.filestorage.webui.dll
+    scp.filestorage.webui (Blazor output) -> E:\project_net\FSCStorage\bin\Release\net11.0\wwwroot
+    scp.filestorage -> E:\project_net\FSCStorage\bin\Release\net11.0\win-x64\scp.filestorage.dll
+    Optimizing assemblies for size may change the behavior of the app. Be sure to test after publishing. See: https://aka.ms/dotnet-illink
+    Optimizing assemblies for size. This process might take a while.
+    scp.filestorage -> E:\project_net\FSCStorage\publish\win-x64\
+    Determining projects to restore...
+    Restored E:\project_net\FSCStorage\fsc_adm_cli\fsc_adm_cli.csproj (in 319 ms).
+    fsc_adm_cli -> E:\project_net\FSCStorage\bin\Release\net11.0\win-x64\fsc_adm_cli.dll
+    fsc_adm_cli -> E:\project_net\FSCStorage\publish\win-x64\
+    Determining projects to restore...
+    Restored E:\project_net\FSCStorage\installer\FSCStorage.InstallerTool\FSCStorage.InstallerTool.csproj (in 283 ms).
+    FSCStorage.InstallerTool -> E:\project_net\FSCStorage\bin\Release\net11.0\win-x64\FSCStorage.InstallerTool.dll
+    FSCStorage.InstallerTool -> E:\project_net\FSCStorage\publish\win-x64\
+FSCStorage.Installer.wixproj : error WIX7015: You must accept the Open Source Maintenance Fee (OSMF) EULA to use WiX Toolset v7. For instructions, see https://wixtoolset.org/osmf/ [E:\project_net\FSCStorage\installer\FSCStorage.Installer.wixproj]
+
+Build FAILED.
+
+FSCStorage.Installer.wixproj : error WIX7015: You must accept the Open Source Maintenance Fee (OSMF) EULA to use WiX Toolset v7. For instructions, see https://wixtoolset.org/osmf/ [E:\project_net\FSCStorage\installer\FSCStorage.Installer.wixproj]
+    0 Warning(s)
+    1 Error(s)
+
+Time Elapsed 00:00:36.01

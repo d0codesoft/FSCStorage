@@ -13,7 +13,7 @@
             }
         </select>
     </div>
-    <div id="@(Id + "-help")" class="secondary-cell">@Editor.Bytes.ToString(CultureInfo.InvariantCulture) B@Suffix. Decimal separator: dot.</div>
+    <div id="@(Id + "-help")" class="secondary-cell">@Editor.Bytes.ToString(CultureInfo.InvariantCulture) B@(Suffix). Decimal separator: dot.</div>
     @if (Editor.Error is not null)
     {
         <div class="validation-message" role="alert">@Editor.Error</div>

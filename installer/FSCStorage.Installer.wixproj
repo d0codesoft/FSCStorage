@@ -12,8 +12,11 @@
   <ItemGroup>
     <PackageReference Include="WixToolset.UI.wixext" Version="7.0.1" />
     <PackageReference Include="WixToolset.Util.wixext" Version="7.0.1" />
+    <ProjectReference Include="..\SCP.StorageFSC\scp.filestorage.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\fsc_adm_cli\fsc_adm_cli.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="FSCStorage.InstallerTool\FSCStorage.InstallerTool.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
-  <Target Name="PublishFscStorage" BeforeTargets="BeforeBuild">
+  <Target Name="PublishFscStorage" BeforeTargets="BeforeBuild" DependsOnTargets="ResolveProjectReferences">
     <RemoveDir Directories="$(PublishOutput)" />
     <MakeDir Directories="$(PublishOutput)" />
 	  <Exec WorkingDirectory="$(MSBuildThisFileDirectory).." Command="dotnet publish &quot;SCP.StorageFSC\scp.filestorage.csproj&quot; --configuration &quot;$(Configuration)&quot; --runtime &quot;$(PublishRuntime)&quot; --self-contained true --output &quot;$(PublishOutput)&quot; /p:PublishSingleFile=false /p:BuildingMsi=true" />

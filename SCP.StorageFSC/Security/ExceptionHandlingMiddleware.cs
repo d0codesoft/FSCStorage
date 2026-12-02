@@ -26,6 +26,7 @@ namespace SCP.StorageFSC.Security
             }
             catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
             {
+                TransferHttpMetricsMiddleware.MarkError(context, "Cancelled");
                 _logger.LogInformation("Request was cancelled by the client.");
                 if (!context.Response.HasStarted)
                 {
@@ -81,6 +82,7 @@ namespace SCP.StorageFSC.Security
             string errorCode,
             string message)
         {
+            TransferHttpMetricsMiddleware.MarkError(context, errorCode);
             if (context.Response.HasStarted)
             {
                 context.Abort();

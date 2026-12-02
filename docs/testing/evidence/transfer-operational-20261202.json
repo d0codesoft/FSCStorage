@@ -1,0 +1,4639 @@
+{
+  "timestampUtc": "2026-12-02T09:42:10.5596066Z",
+  "checks": [
+    {
+      "name": "atomic-settings-precision-validation-stale-bypass",
+      "passed": true,
+      "seconds": 0.1444114
+    },
+    {
+      "name": "single-upload-512KiB",
+      "passed": true,
+      "seconds": 17.3259892
+    },
+    {
+      "name": "single-download-512KiB",
+      "passed": true,
+      "seconds": 15.9656029
+    },
+    {
+      "name": "single-upload-5MiB",
+      "passed": true,
+      "seconds": 6.4585675
+    },
+    {
+      "name": "four-upload-aggregate",
+      "passed": true,
+      "seconds": 6.4438441
+    },
+    {
+      "name": "four-download-aggregate",
+      "passed": true,
+      "seconds": 12.8242867
+    },
+    {
+      "name": "upload-download-independent",
+      "passed": true,
+      "seconds": 8.8448768
+    },
+    {
+      "name": "metadata-before-chunked-no-content-length",
+      "passed": true,
+      "seconds": 0.0670066
+    },
+    {
+      "name": "https-http2-negotiation-and-integrity",
+      "passed": true,
+      "seconds": 2.1813936
+    },
+    {
+      "name": "existing-range-disabled-semantics-remain-throttled",
+      "passed": true,
+      "seconds": 0.062758
+    },
+    {
+      "name": "malformed-multipart-no-record",
+      "passed": true,
+      "seconds": 0.033854
+    },
+    {
+      "name": "oversized-declared-request-413-without-body",
+      "passed": true,
+      "seconds": 2.0631274
+    },
+    {
+      "name": "live-concurrency-reduction-preserves-both-transfers",
+      "passed": true,
+      "seconds": 8.2923488
+    },
+    {
+      "name": "admission-before-body-and-1000-active-updates",
+      "passed": true,
+      "seconds": 25.9340574
+    },
+    {
+      "name": "unauthorized-upload-download-no-admission",
+      "passed": true,
+      "seconds": 2.1066462
+    },
+    {
+      "name": "tenant-part-ownership-and-token-permissions-before-admission",
+      "passed": true,
+      "seconds": 15.3815595
+    },
+    {
+      "name": "live-speed-reduction-and-increase",
+      "passed": true,
+      "seconds": 11.6531151
+    },
+    {
+      "name": "stalled-clients-do-not-block-unrelated-transfer",
+      "passed": true,
+      "seconds": 12.2582211
+    },
+    {
+      "name": "download-rejection-and-disconnect-release",
+      "passed": true,
+      "seconds": 2.0621218
+    },
+    {
+      "name": "legacy-multipart-identity-after-file-counted-once",
+      "passed": true,
+      "seconds": 0.1465573
+    },
+    {
+      "name": "parallel-resumable-parts-share-budget-complete-retry",
+      "passed": true,
+      "seconds": 7.1861447
+    },
+    {
+      "name": "concurrent-first-seen-duplicates-share-storage-and-reference-isolation",
+      "passed": true,
+      "seconds": 0.7891043
+    },
+    {
+      "name": "external-key-replacement-preserves-file-id-and-new-content",
+      "passed": true,
+      "seconds": 0.2445853
+    },
+    {
+      "name": "filesystem-staging-failure-releases-lease-and-registers-nothing",
+      "passed": true,
+      "seconds": 0.0363878
+    },
+    {
+      "name": "representative-20-upload-and-50-download-clients",
+      "passed": true,
+      "seconds": 0.9767278
+    },
+    {
+      "name": "128MiB-standard-and-256MiB-multipart",
+      "passed": true,
+      "seconds": 13.9364062
+    },
+    {
+      "name": "1GiB-multipart-bounded-parallel-parts-and-streamed-download",
+      "passed": true,
+      "seconds": 49.7815859
+    },
+    {
+      "name": "crash-restart-restores-settings-cleans-staging-resets-connections",
+      "passed": true,
+      "seconds": 4.7937673
+    }
+  ],
+  "measurements": [
+    {
+      "name": "single-upload-low",
+      "configuredBytesPerSecond": 524288,
+      "concurrency": 1,
+      "payloadBytes": 8388608,
+      "seconds": 17.2632904,
+      "observationWindowSeconds": 17.3242359,
+      "clientPayloadBytesPerSecond": 485921.73366903455,
+      "applicationBodyBytes": 8388934,
+      "schedulerGrantedBytes": 9035476,
+      "burstCapacityBytes": 52428,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 9135316.9915392,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "single-download-low",
+      "configuredBytesPerSecond": 524288,
+      "concurrency": 1,
+      "payloadBytes": 8388608,
+      "seconds": 15.9516476,
+      "observationWindowSeconds": 15.9653583,
+      "clientPayloadBytesPerSecond": 525877.214087904,
+      "applicationBodyBytes": 8388608,
+      "schedulerGrantedBytes": 8388608,
+      "burstCapacityBytes": 52428,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 8422873.7723904,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "single-upload-high",
+      "configuredBytesPerSecond": 5242880,
+      "concurrency": 1,
+      "payloadBytes": 33554432,
+      "seconds": 6.4471583,
+      "observationWindowSeconds": 6.4583495,
+      "clientPayloadBytesPerSecond": 5204530.498343743,
+      "applicationBodyBytes": 33554758,
+      "schedulerGrantedBytes": 33816538,
+      "burstCapacityBytes": 524288,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 34384639.42656,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "four-uploads",
+      "configuredBytesPerSecond": 5242880,
+      "concurrency": 4,
+      "payloadBytes": 33554432,
+      "seconds": 6.4228018,
+      "observationWindowSeconds": 6.4435493,
+      "clientPayloadBytesPerSecond": 5224267.079205215,
+      "applicationBodyBytes": 33555736,
+      "schedulerGrantedBytes": 33716878,
+      "burstCapacityBytes": 524288,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 34307043.753984,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "four-downloads",
+      "configuredBytesPerSecond": 10485760,
+      "concurrency": 4,
+      "payloadBytes": 134217728,
+      "seconds": 12.8016782,
+      "observationWindowSeconds": 12.8240383,
+      "clientPayloadBytesPerSecond": 10484385.398783106,
+      "applicationBodyBytes": 134217728,
+      "schedulerGrantedBytes": 134217728,
+      "burstCapacityBytes": 1048576,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 135518363.844608,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "independent-directions",
+      "seconds": 8.8219179,
+      "uploadBodyBytes": 8388934,
+      "downloadBodyBytes": 8388608
+    },
+    {
+      "name": "1000-live-updates",
+      "startedUtc": "2026-12-02T09:39:47.3606823Z",
+      "endedUtc": "2026-12-02T09:40:09.1234404Z",
+      "before": {
+        "scope": "Process",
+        "updatedUtc": "2026-12-02T09:39:43.2397254Z",
+        "sampledUtc": "2026-12-02T09:39:42.7803665Z",
+        "sampleIntervalSeconds": 1.0037401,
+        "configuration": {
+          "persistedRevision": 9,
+          "appliedRevision": 9,
+          "status": "Applied"
+        },
+        "upload": {
+          "activeTransfers": 0,
+          "concurrencyLimit": 1,
+          "bandwidthLimit": 524288,
+          "burstCapacityBytes": 52428,
+          "waitingOperations": 0,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 87475715,
+          "consumedBytes": 85463029,
+          "unusedChargedBytes": 2012686,
+          "admitted": 14,
+          "rejected": 2,
+          "completed": 11,
+          "failed": 3,
+          "cancelled": 0,
+          "availableSlots": 1,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 0
+        },
+        "download": {
+          "activeTransfers": 0,
+          "concurrencyLimit": 1,
+          "bandwidthLimit": 1048576,
+          "burstCapacityBytes": 104857,
+          "waitingOperations": 0,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 152371200,
+          "consumedBytes": 152371200,
+          "unusedChargedBytes": 0,
+          "admitted": 9,
+          "rejected": 0,
+          "completed": 9,
+          "failed": 0,
+          "cancelled": 0,
+          "availableSlots": 1,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 0
+        },
+        "storage": {
+          "stagedBytes": 85327872,
+          "hashedBytes": 85458954,
+          "mergedBytes": 0,
+          "committedPayloadBytes": 85327872,
+          "multipartPartBytes": 0,
+          "deduplicatedFiles": 6,
+          "committedFiles": 11,
+          "failedCommits": 0,
+          "activeTemporaryFiles": 0,
+          "activeTemporaryBytes": 0,
+          "totalTemporaryFilesCreated": 14,
+          "totalTemporaryFilesDeleted": 9,
+          "stagingSeconds": 54.9871492,
+          "hashingSeconds": 0.594963,
+          "mergeSeconds": 0,
+          "commitSeconds": 0.1046424,
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0
+        },
+        "recovery": {
+          "updatedUtc": "2026-12-02T09:38:20.5238474Z",
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0,
+          "failures": 0
+        },
+        "integrity": {
+          "checkedUtc": "2026-12-02T09:38:20.7913038Z",
+          "isConsistent": true,
+          "missingFiles": 0,
+          "hashMismatches": 0,
+          "sizeMismatches": 0,
+          "referenceCountMismatches": 0,
+          "orphanFiles": 0
+        },
+        "health": {
+          "liveness": "Healthy",
+          "readiness": "Ready",
+          "diagnosticsDegraded": false,
+          "reasonCodes": [],
+          "storageWritable": true,
+          "temporaryStorageFreeBytes": 91604930560
+        },
+        "history": [
+          {
+            "timestampUtc": "2026-12-02T09:38:43.7732443Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524288.8893489736,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:44.7765406Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524285.5354467392,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:45.7704602Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524289.7867614671,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:46.7699406Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524295.5812727037,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:47.7786159Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524280.967463448,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:48.7685631Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524285.2198873516,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:49.776972Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524289.2516826009,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:50.7721355Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524279.7840314248,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:51.7808381Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524296.2073958957,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:52.7766913Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524250.1703062943,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:53.768472Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524276.9800715097,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:54.7760271Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524282.4133647189,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:55.7700978Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 524343.8873424421,
+            "uploadLimit": 524288,
+            "downloadLimit": 524288
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:56.7679477Z",
+            "uploadBytesPerSecond": 4560773.294350866,
+            "downloadBytesPerSecond": 49503.417496592425,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:57.7681225Z",
+            "uploadBytesPerSecond": 5222567.528425772,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:58.8048103Z",
+            "uploadBytesPerSecond": 5176274.897085679,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:38:59.7698991Z",
+            "uploadBytesPerSecond": 5154928.278598284,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:00.7804158Z",
+            "uploadBytesPerSecond": 5215683.096172623,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:01.7795608Z",
+            "uploadBytesPerSecond": 5221675.054338966,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:02.7703342Z",
+            "uploadBytesPerSecond": 5204749.746384868,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:03.767386Z",
+            "uploadBytesPerSecond": 5215951.66870969,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:04.7720553Z",
+            "uploadBytesPerSecond": 5218103.543692375,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:05.7689356Z",
+            "uploadBytesPerSecond": 5224577.5472007375,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:06.7811248Z",
+            "uploadBytesPerSecond": 5224820.100350794,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:07.7672672Z",
+            "uploadBytesPerSecond": 5220941.111237079,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:08.7753833Z",
+            "uploadBytesPerSecond": 5210056.925920915,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:09.7770731Z",
+            "uploadBytesPerSecond": 9650.68936989594,
+            "downloadBytesPerSecond": 10925882.166550312,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:10.7722501Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485749.527094413,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:11.7676778Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485773.197947616,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:12.7740471Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485714.629240755,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:13.7691847Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485791.969133122,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:14.7777109Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485752.378074065,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:15.7716085Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485802.708187254,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:16.7819728Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485675.026913544,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:17.7786988Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485849.720570117,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:18.7725167Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485631.171904715,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:19.7675666Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485751.616225801,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:20.7788508Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10487801.74269577,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:21.7729559Z",
+            "uploadBytesPerSecond": 193828.61971320937,
+            "downloadBytesPerSecond": 8163474.683257804,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:22.781129Z",
+            "uploadBytesPerSecond": 930342.3813746438,
+            "downloadBytesPerSecond": 1048428.1483156679,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:23.7741528Z",
+            "uploadBytesPerSecond": 928074.6197774152,
+            "downloadBytesPerSecond": 1048723.313323067,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:24.7658588Z",
+            "uploadBytesPerSecond": 945828.9893866698,
+            "downloadBytesPerSecond": 1048577.2139859637,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:25.7730405Z",
+            "uploadBytesPerSecond": 915028.3578368515,
+            "downloadBytesPerSecond": 1048721.1892906337,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:26.7661096Z",
+            "uploadBytesPerSecond": 948655.0331693937,
+            "downloadBytesPerSecond": 1048428.553461184,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:27.7785719Z",
+            "uploadBytesPerSecond": 954757.9967955333,
+            "downloadBytesPerSecond": 1048567.9558478156,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:28.7730849Z",
+            "uploadBytesPerSecond": 947277.1413080726,
+            "downloadBytesPerSecond": 1048586.9675387044,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:29.7702112Z",
+            "uploadBytesPerSecond": 953010.7623287805,
+            "downloadBytesPerSecond": 844943.1977617277,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:30.7750749Z",
+            "uploadBytesPerSecond": 934127.683187282,
+            "downloadBytesPerSecond": 260875.18138032052,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:31.7756945Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:32.7783886Z",
+            "uploadBytesPerSecond": 1111767.7858172227,
+            "downloadBytesPerSecond": 1045757.683044196,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:33.7668728Z",
+            "uploadBytesPerSecond": 88.01355530149651,
+            "downloadBytesPerSecond": 66299.49839355028,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:34.7736271Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:35.7778291Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:36.7680962Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:37.7714366Z",
+            "uploadBytesPerSecond": 65437.51069553867,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:38.7762521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:39.7681946Z",
+            "uploadBytesPerSecond": 66189.32044952203,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:40.7720377Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:41.776627Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:42.7803665Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          }
+        ]
+      },
+      "during": {
+        "scope": "Process",
+        "updatedUtc": "2026-12-02T09:40:07.0692399Z",
+        "sampledUtc": "2026-12-02T09:40:06.7722569Z",
+        "sampleIntervalSeconds": 1.0006698,
+        "configuration": {
+          "persistedRevision": 1009,
+          "appliedRevision": 1009,
+          "status": "Applied"
+        },
+        "upload": {
+          "activeTransfers": 1,
+          "concurrencyLimit": 1,
+          "bandwidthLimit": 1048576,
+          "burstCapacityBytes": 104857,
+          "waitingOperations": 0,
+          "outstandingReservations": 1,
+          "outstandingBytes": 305,
+          "grantedBytes": 87553445,
+          "consumedBytes": 85528685,
+          "unusedChargedBytes": 2024455,
+          "admitted": 15,
+          "rejected": 3,
+          "completed": 11,
+          "failed": 3,
+          "cancelled": 0,
+          "availableSlots": 0,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 0
+        },
+        "download": {
+          "activeTransfers": 0,
+          "concurrencyLimit": 1,
+          "bandwidthLimit": 1048576,
+          "burstCapacityBytes": 104857,
+          "waitingOperations": 0,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 152371200,
+          "consumedBytes": 152371200,
+          "unusedChargedBytes": 0,
+          "admitted": 9,
+          "rejected": 0,
+          "completed": 9,
+          "failed": 0,
+          "cancelled": 0,
+          "availableSlots": 1,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 0
+        },
+        "storage": {
+          "stagedBytes": 85327872,
+          "hashedBytes": 85458954,
+          "mergedBytes": 0,
+          "committedPayloadBytes": 85327872,
+          "multipartPartBytes": 0,
+          "deduplicatedFiles": 6,
+          "committedFiles": 11,
+          "failedCommits": 0,
+          "activeTemporaryFiles": 1,
+          "activeTemporaryBytes": 0,
+          "totalTemporaryFilesCreated": 15,
+          "totalTemporaryFilesDeleted": 9,
+          "stagingSeconds": 54.9871492,
+          "hashingSeconds": 0.594963,
+          "mergeSeconds": 0,
+          "commitSeconds": 0.1046424,
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0
+        },
+        "recovery": {
+          "updatedUtc": "2026-12-02T09:38:20.5238474Z",
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0,
+          "failures": 0
+        },
+        "integrity": {
+          "checkedUtc": "2026-12-02T09:38:20.7913038Z",
+          "isConsistent": true,
+          "missingFiles": 0,
+          "hashMismatches": 0,
+          "sizeMismatches": 0,
+          "referenceCountMismatches": 0,
+          "orphanFiles": 0
+        },
+        "health": {
+          "liveness": "Healthy",
+          "readiness": "Ready",
+          "diagnosticsDegraded": false,
+          "reasonCodes": [],
+          "storageWritable": true,
+          "temporaryStorageFreeBytes": 91585282048
+        },
+        "history": [
+          {
+            "timestampUtc": "2026-12-02T09:39:07.7672672Z",
+            "uploadBytesPerSecond": 5220941.111237079,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:08.7753833Z",
+            "uploadBytesPerSecond": 5210056.925920915,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:09.7770731Z",
+            "uploadBytesPerSecond": 9650.68936989594,
+            "downloadBytesPerSecond": 10925882.166550312,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:10.7722501Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485749.527094413,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:11.7676778Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485773.197947616,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:12.7740471Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485714.629240755,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:13.7691847Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485791.969133122,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:14.7777109Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485752.378074065,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:15.7716085Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485802.708187254,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:16.7819728Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485675.026913544,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:17.7786988Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485849.720570117,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:18.7725167Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485631.171904715,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:19.7675666Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485751.616225801,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:20.7788508Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10487801.74269577,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:21.7729559Z",
+            "uploadBytesPerSecond": 193828.61971320937,
+            "downloadBytesPerSecond": 8163474.683257804,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:22.781129Z",
+            "uploadBytesPerSecond": 930342.3813746438,
+            "downloadBytesPerSecond": 1048428.1483156679,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:23.7741528Z",
+            "uploadBytesPerSecond": 928074.6197774152,
+            "downloadBytesPerSecond": 1048723.313323067,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:24.7658588Z",
+            "uploadBytesPerSecond": 945828.9893866698,
+            "downloadBytesPerSecond": 1048577.2139859637,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:25.7730405Z",
+            "uploadBytesPerSecond": 915028.3578368515,
+            "downloadBytesPerSecond": 1048721.1892906337,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:26.7661096Z",
+            "uploadBytesPerSecond": 948655.0331693937,
+            "downloadBytesPerSecond": 1048428.553461184,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:27.7785719Z",
+            "uploadBytesPerSecond": 954757.9967955333,
+            "downloadBytesPerSecond": 1048567.9558478156,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:28.7730849Z",
+            "uploadBytesPerSecond": 947277.1413080726,
+            "downloadBytesPerSecond": 1048586.9675387044,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:29.7702112Z",
+            "uploadBytesPerSecond": 953010.7623287805,
+            "downloadBytesPerSecond": 844943.1977617277,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:30.7750749Z",
+            "uploadBytesPerSecond": 934127.683187282,
+            "downloadBytesPerSecond": 260875.18138032052,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:31.7756945Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:32.7783886Z",
+            "uploadBytesPerSecond": 1111767.7858172227,
+            "downloadBytesPerSecond": 1045757.683044196,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:33.7668728Z",
+            "uploadBytesPerSecond": 88.01355530149651,
+            "downloadBytesPerSecond": 66299.49839355028,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:34.7736271Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:35.7778291Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:36.7680962Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:37.7714366Z",
+            "uploadBytesPerSecond": 65437.51069553867,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:38.7762521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:39.7681946Z",
+            "uploadBytesPerSecond": 66189.32044952203,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:40.7720377Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:41.776627Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:42.7803665Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:43.7816099Z",
+            "uploadBytesPerSecond": 65780.21545812092,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:44.7666034Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:45.7730506Z",
+            "uploadBytesPerSecond": 65235.414237329096,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:46.7717521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:47.7775857Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:48.7771435Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:49.779201Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:50.7806914Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:51.7816137Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:52.7668608Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:53.7674848Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:54.7670269Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:55.7682995Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:56.7691555Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:57.769459Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:58.7709926Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:59.7699475Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:00.7721758Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:01.7752042Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:02.7783947Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:03.7814407Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:04.7716181Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:05.7715874Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:06.7722569Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          }
+        ]
+      },
+      "serverProcessHandlesBefore": 808,
+      "serverProcessHandlesAfter": 806,
+      "serverPrivateBytesBefore": 54489088,
+      "serverPrivateBytesAfter": 56344576
+    },
+    {
+      "name": "1000-updates-after-disconnect-cleanup",
+      "statistics": {
+        "scope": "Process",
+        "updatedUtc": "2026-12-02T09:40:09.1385771Z",
+        "sampledUtc": "2026-12-02T09:40:08.7786134Z",
+        "sampleIntervalSeconds": 1.0034307,
+        "configuration": {
+          "persistedRevision": 1009,
+          "appliedRevision": 1009,
+          "status": "Applied"
+        },
+        "upload": {
+          "activeTransfers": 0,
+          "concurrencyLimit": 1,
+          "bandwidthLimit": 1048576,
+          "burstCapacityBytes": 104857,
+          "waitingOperations": 0,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 87553445,
+          "consumedBytes": 85528685,
+          "unusedChargedBytes": 2024760,
+          "admitted": 15,
+          "rejected": 4,
+          "completed": 11,
+          "failed": 4,
+          "cancelled": 0,
+          "availableSlots": 1,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 0
+        },
+        "download": {
+          "activeTransfers": 0,
+          "concurrencyLimit": 1,
+          "bandwidthLimit": 1048576,
+          "burstCapacityBytes": 104857,
+          "waitingOperations": 0,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 152371200,
+          "consumedBytes": 152371200,
+          "unusedChargedBytes": 0,
+          "admitted": 9,
+          "rejected": 0,
+          "completed": 9,
+          "failed": 0,
+          "cancelled": 0,
+          "availableSlots": 1,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 0
+        },
+        "storage": {
+          "stagedBytes": 85327872,
+          "hashedBytes": 85524490,
+          "mergedBytes": 0,
+          "committedPayloadBytes": 85327872,
+          "multipartPartBytes": 0,
+          "deduplicatedFiles": 6,
+          "committedFiles": 11,
+          "failedCommits": 0,
+          "activeTemporaryFiles": 0,
+          "activeTemporaryBytes": 0,
+          "totalTemporaryFilesCreated": 15,
+          "totalTemporaryFilesDeleted": 10,
+          "stagingSeconds": 78.8195558,
+          "hashingSeconds": 0.5951809,
+          "mergeSeconds": 0,
+          "commitSeconds": 0.1046424,
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0
+        },
+        "recovery": {
+          "updatedUtc": "2026-12-02T09:38:20.5238474Z",
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0,
+          "failures": 0
+        },
+        "integrity": {
+          "checkedUtc": "2026-12-02T09:38:20.7913038Z",
+          "isConsistent": true,
+          "missingFiles": 0,
+          "hashMismatches": 0,
+          "sizeMismatches": 0,
+          "referenceCountMismatches": 0,
+          "orphanFiles": 0
+        },
+        "health": {
+          "liveness": "Healthy",
+          "readiness": "Ready",
+          "diagnosticsDegraded": false,
+          "reasonCodes": [],
+          "storageWritable": true,
+          "temporaryStorageFreeBytes": 91585282048
+        },
+        "history": [
+          {
+            "timestampUtc": "2026-12-02T09:39:09.7770731Z",
+            "uploadBytesPerSecond": 9650.68936989594,
+            "downloadBytesPerSecond": 10925882.166550312,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:10.7722501Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485749.527094413,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:11.7676778Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485773.197947616,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:12.7740471Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485714.629240755,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:13.7691847Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485791.969133122,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:14.7777109Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485752.378074065,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:15.7716085Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485802.708187254,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:16.7819728Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485675.026913544,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:17.7786988Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485849.720570117,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:18.7725167Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485631.171904715,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:19.7675666Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10485751.616225801,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:20.7788508Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 10487801.74269577,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:21.7729559Z",
+            "uploadBytesPerSecond": 193828.61971320937,
+            "downloadBytesPerSecond": 8163474.683257804,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:22.781129Z",
+            "uploadBytesPerSecond": 930342.3813746438,
+            "downloadBytesPerSecond": 1048428.1483156679,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:23.7741528Z",
+            "uploadBytesPerSecond": 928074.6197774152,
+            "downloadBytesPerSecond": 1048723.313323067,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:24.7658588Z",
+            "uploadBytesPerSecond": 945828.9893866698,
+            "downloadBytesPerSecond": 1048577.2139859637,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:25.7730405Z",
+            "uploadBytesPerSecond": 915028.3578368515,
+            "downloadBytesPerSecond": 1048721.1892906337,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:26.7661096Z",
+            "uploadBytesPerSecond": 948655.0331693937,
+            "downloadBytesPerSecond": 1048428.553461184,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:27.7785719Z",
+            "uploadBytesPerSecond": 954757.9967955333,
+            "downloadBytesPerSecond": 1048567.9558478156,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:28.7730849Z",
+            "uploadBytesPerSecond": 947277.1413080726,
+            "downloadBytesPerSecond": 1048586.9675387044,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:29.7702112Z",
+            "uploadBytesPerSecond": 953010.7623287805,
+            "downloadBytesPerSecond": 844943.1977617277,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:30.7750749Z",
+            "uploadBytesPerSecond": 934127.683187282,
+            "downloadBytesPerSecond": 260875.18138032052,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:31.7756945Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:32.7783886Z",
+            "uploadBytesPerSecond": 1111767.7858172227,
+            "downloadBytesPerSecond": 1045757.683044196,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:33.7668728Z",
+            "uploadBytesPerSecond": 88.01355530149651,
+            "downloadBytesPerSecond": 66299.49839355028,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:34.7736271Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:35.7778291Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:36.7680962Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:37.7714366Z",
+            "uploadBytesPerSecond": 65437.51069553867,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:38.7762521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:39.7681946Z",
+            "uploadBytesPerSecond": 66189.32044952203,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:40.7720377Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:41.776627Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:42.7803665Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:43.7816099Z",
+            "uploadBytesPerSecond": 65780.21545812092,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:44.7666034Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:45.7730506Z",
+            "uploadBytesPerSecond": 65235.414237329096,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:46.7717521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:47.7775857Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:48.7771435Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:49.779201Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:50.7806914Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:51.7816137Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:52.7668608Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:53.7674848Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:54.7670269Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:55.7682995Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:56.7691555Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:57.769459Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:58.7709926Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:59.7699475Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:00.7721758Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:01.7752042Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:02.7783947Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:03.7814407Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:04.7716181Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:05.7715874Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:06.7722569Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:07.7751826Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:08.7786134Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          }
+        ]
+      },
+      "serverHandleCount": 802,
+      "serverPrivateBytes": 56373248
+    },
+    {
+      "name": "live-rate-change",
+      "reducedWindowSeconds": 2.2130838,
+      "reducedGrantedBytes": 1156909,
+      "increasedWindowSeconds": 1.2256133,
+      "increasedGrantedBytes": 6392617,
+      "before": {
+        "scope": "Process",
+        "updatedUtc": "2026-12-02T09:40:26.6997912Z",
+        "sampledUtc": "2026-12-02T09:40:25.7762442Z",
+        "sampleIntervalSeconds": 1.0041272,
+        "configuration": {
+          "persistedRevision": 1011,
+          "appliedRevision": 1011,
+          "status": "Applied"
+        },
+        "upload": {
+          "activeTransfers": 1,
+          "concurrencyLimit": 4,
+          "bandwidthLimit": 524288,
+          "burstCapacityBytes": 52428,
+          "waitingOperations": 1,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 91173865,
+          "consumedBytes": 88942377,
+          "unusedChargedBytes": 2231488,
+          "admitted": 19,
+          "rejected": 4,
+          "completed": 14,
+          "failed": 4,
+          "cancelled": 0,
+          "availableSlots": 3,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 0
+        },
+        "download": {
+          "activeTransfers": 0,
+          "concurrencyLimit": 20,
+          "bandwidthLimit": 10485760,
+          "burstCapacityBytes": 1048576,
+          "waitingOperations": 0,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 154468352,
+          "consumedBytes": 154468352,
+          "unusedChargedBytes": 0,
+          "admitted": 11,
+          "rejected": 0,
+          "completed": 11,
+          "failed": 0,
+          "cancelled": 0,
+          "availableSlots": 20,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 0
+        },
+        "storage": {
+          "stagedBytes": 88473600,
+          "hashedBytes": 88670218,
+          "mergedBytes": 0,
+          "committedPayloadBytes": 87425024,
+          "multipartPartBytes": 1048576,
+          "deduplicatedFiles": 7,
+          "committedFiles": 13,
+          "failedCommits": 0,
+          "activeTemporaryFiles": 1,
+          "activeTemporaryBytes": 262144,
+          "totalTemporaryFilesCreated": 19,
+          "totalTemporaryFilesDeleted": 11,
+          "stagingSeconds": 81.729325,
+          "hashingSeconds": 0.6078502,
+          "mergeSeconds": 0,
+          "commitSeconds": 0.117079,
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0
+        },
+        "recovery": {
+          "updatedUtc": "2026-12-02T09:38:20.5238474Z",
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0,
+          "failures": 0
+        },
+        "integrity": {
+          "checkedUtc": "2026-12-02T09:38:20.7913038Z",
+          "isConsistent": true,
+          "missingFiles": 0,
+          "hashMismatches": 0,
+          "sizeMismatches": 0,
+          "referenceCountMismatches": 0,
+          "orphanFiles": 0
+        },
+        "health": {
+          "liveness": "Healthy",
+          "readiness": "Ready",
+          "diagnosticsDegraded": false,
+          "reasonCodes": [],
+          "storageWritable": true,
+          "temporaryStorageFreeBytes": 91546058752
+        },
+        "history": [
+          {
+            "timestampUtc": "2026-12-02T09:39:26.7661096Z",
+            "uploadBytesPerSecond": 948655.0331693937,
+            "downloadBytesPerSecond": 1048428.553461184,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:27.7785719Z",
+            "uploadBytesPerSecond": 954757.9967955333,
+            "downloadBytesPerSecond": 1048567.9558478156,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:28.7730849Z",
+            "uploadBytesPerSecond": 947277.1413080726,
+            "downloadBytesPerSecond": 1048586.9675387044,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:29.7702112Z",
+            "uploadBytesPerSecond": 953010.7623287805,
+            "downloadBytesPerSecond": 844943.1977617277,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:30.7750749Z",
+            "uploadBytesPerSecond": 934127.683187282,
+            "downloadBytesPerSecond": 260875.18138032052,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:31.7756945Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:32.7783886Z",
+            "uploadBytesPerSecond": 1111767.7858172227,
+            "downloadBytesPerSecond": 1045757.683044196,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:33.7668728Z",
+            "uploadBytesPerSecond": 88.01355530149651,
+            "downloadBytesPerSecond": 66299.49839355028,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:34.7736271Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:35.7778291Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:36.7680962Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:37.7714366Z",
+            "uploadBytesPerSecond": 65437.51069553867,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:38.7762521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:39.7681946Z",
+            "uploadBytesPerSecond": 66189.32044952203,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:40.7720377Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:41.776627Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:42.7803665Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:43.7816099Z",
+            "uploadBytesPerSecond": 65780.21545812092,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:44.7666034Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:45.7730506Z",
+            "uploadBytesPerSecond": 65235.414237329096,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:46.7717521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:47.7775857Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:48.7771435Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:49.779201Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:50.7806914Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:51.7816137Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:52.7668608Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:53.7674848Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:54.7670269Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:55.7682995Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:56.7691555Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:57.769459Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:58.7709926Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:59.7699475Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:00.7721758Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:01.7752042Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:02.7783947Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:03.7814407Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:04.7716181Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:05.7715874Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:06.7722569Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:07.7751826Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:08.7786134Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:09.7708882Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:10.7767948Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:11.7664579Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:12.7662699Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:13.7810755Z",
+            "uploadBytesPerSecond": 396032.54022568854,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:14.7806947Z",
+            "uploadBytesPerSecond": 647286.6162007725,
+            "downloadBytesPerSecond": 437160.5581726638,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:15.7755943Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 614717.3041380256,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:16.7786057Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:17.7735007Z",
+            "uploadBytesPerSecond": 433042.63936971844,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:18.7737041Z",
+            "uploadBytesPerSecond": 617984.2402071179,
+            "downloadBytesPerSecond": 467320.90019680996,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:19.7819155Z",
+            "uploadBytesPerSecond": 495812.78208375385,
+            "downloadBytesPerSecond": 576426.8438993734,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:20.770608Z",
+            "uploadBytesPerSecond": 555194.8097922448,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:21.7767256Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:22.7805474Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:23.767728Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:24.7721171Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:25.7762442Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          }
+        ]
+      },
+      "after": {
+        "scope": "Process",
+        "updatedUtc": "2026-12-02T09:40:28.9064945Z",
+        "sampledUtc": "2026-12-02T09:40:28.7734272Z",
+        "sampleIntervalSeconds": 1.0036912,
+        "configuration": {
+          "persistedRevision": 1011,
+          "appliedRevision": 1011,
+          "status": "Applied"
+        },
+        "upload": {
+          "activeTransfers": 1,
+          "concurrencyLimit": 4,
+          "bandwidthLimit": 524288,
+          "burstCapacityBytes": 52428,
+          "waitingOperations": 1,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 92330774,
+          "consumedBytes": 90064061,
+          "unusedChargedBytes": 2266713,
+          "admitted": 19,
+          "rejected": 4,
+          "completed": 14,
+          "failed": 4,
+          "cancelled": 0,
+          "availableSlots": 3,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 501955.18302840553
+        },
+        "download": {
+          "activeTransfers": 0,
+          "concurrencyLimit": 20,
+          "bandwidthLimit": 10485760,
+          "burstCapacityBytes": 1048576,
+          "waitingOperations": 0,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 154468352,
+          "consumedBytes": 154468352,
+          "unusedChargedBytes": 0,
+          "admitted": 11,
+          "rejected": 0,
+          "completed": 11,
+          "failed": 0,
+          "cancelled": 0,
+          "availableSlots": 20,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 0
+        },
+        "storage": {
+          "stagedBytes": 88473600,
+          "hashedBytes": 88670218,
+          "mergedBytes": 0,
+          "committedPayloadBytes": 87425024,
+          "multipartPartBytes": 1048576,
+          "deduplicatedFiles": 7,
+          "committedFiles": 13,
+          "failedCommits": 0,
+          "activeTemporaryFiles": 1,
+          "activeTemporaryBytes": 1310720,
+          "totalTemporaryFilesCreated": 19,
+          "totalTemporaryFilesDeleted": 11,
+          "stagingSeconds": 81.729325,
+          "hashingSeconds": 0.6078502,
+          "mergeSeconds": 0,
+          "commitSeconds": 0.117079,
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0
+        },
+        "recovery": {
+          "updatedUtc": "2026-12-02T09:38:20.5238474Z",
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0,
+          "failures": 0
+        },
+        "integrity": {
+          "checkedUtc": "2026-12-02T09:38:20.7913038Z",
+          "isConsistent": true,
+          "missingFiles": 0,
+          "hashMismatches": 0,
+          "sizeMismatches": 0,
+          "referenceCountMismatches": 0,
+          "orphanFiles": 0
+        },
+        "health": {
+          "liveness": "Healthy",
+          "readiness": "Ready",
+          "diagnosticsDegraded": false,
+          "reasonCodes": [],
+          "storageWritable": true,
+          "temporaryStorageFreeBytes": 91546058752
+        },
+        "history": [
+          {
+            "timestampUtc": "2026-12-02T09:39:29.7702112Z",
+            "uploadBytesPerSecond": 953010.7623287805,
+            "downloadBytesPerSecond": 844943.1977617277,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:30.7750749Z",
+            "uploadBytesPerSecond": 934127.683187282,
+            "downloadBytesPerSecond": 260875.18138032052,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:31.7756945Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:32.7783886Z",
+            "uploadBytesPerSecond": 1111767.7858172227,
+            "downloadBytesPerSecond": 1045757.683044196,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:33.7668728Z",
+            "uploadBytesPerSecond": 88.01355530149651,
+            "downloadBytesPerSecond": 66299.49839355028,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:34.7736271Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:35.7778291Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:36.7680962Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:37.7714366Z",
+            "uploadBytesPerSecond": 65437.51069553867,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:38.7762521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:39.7681946Z",
+            "uploadBytesPerSecond": 66189.32044952203,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:40.7720377Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:41.776627Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:42.7803665Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:43.7816099Z",
+            "uploadBytesPerSecond": 65780.21545812092,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:44.7666034Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:45.7730506Z",
+            "uploadBytesPerSecond": 65235.414237329096,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:46.7717521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:47.7775857Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:48.7771435Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:49.779201Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:50.7806914Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:51.7816137Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:52.7668608Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:53.7674848Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:54.7670269Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:55.7682995Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:56.7691555Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:57.769459Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:58.7709926Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:59.7699475Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:00.7721758Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:01.7752042Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:02.7783947Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:03.7814407Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:04.7716181Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:05.7715874Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:06.7722569Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:07.7751826Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:08.7786134Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:09.7708882Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:10.7767948Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:11.7664579Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:12.7662699Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:13.7810755Z",
+            "uploadBytesPerSecond": 396032.54022568854,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:14.7806947Z",
+            "uploadBytesPerSecond": 647286.6162007725,
+            "downloadBytesPerSecond": 437160.5581726638,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:15.7755943Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 614717.3041380256,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:16.7786057Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:17.7735007Z",
+            "uploadBytesPerSecond": 433042.63936971844,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:18.7737041Z",
+            "uploadBytesPerSecond": 617984.2402071179,
+            "downloadBytesPerSecond": 467320.90019680996,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:19.7819155Z",
+            "uploadBytesPerSecond": 495812.78208375385,
+            "downloadBytesPerSecond": 576426.8438993734,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:20.770608Z",
+            "uploadBytesPerSecond": 555194.8097922448,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:21.7767256Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:22.7805474Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:23.767728Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:24.7721171Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:25.7762442Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:26.7804657Z",
+            "uploadBytesPerSecond": 306044.96995036054,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:27.769736Z",
+            "uploadBytesPerSecond": 513412.8687402965,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:28.7734272Z",
+            "uploadBytesPerSecond": 501955.18302840553,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 10485760
+          }
+        ]
+      },
+      "beforeIncrease": {
+        "scope": "Process",
+        "updatedUtc": "2026-12-02T09:40:28.9399141Z",
+        "sampledUtc": "2026-12-02T09:40:28.7734272Z",
+        "sampleIntervalSeconds": 1.0036912,
+        "configuration": {
+          "persistedRevision": 1012,
+          "appliedRevision": 1012,
+          "status": "Applied"
+        },
+        "upload": {
+          "activeTransfers": 1,
+          "concurrencyLimit": 4,
+          "bandwidthLimit": 5242880,
+          "burstCapacityBytes": 524288,
+          "waitingOperations": 0,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 92380948,
+          "consumedBytes": 90114147,
+          "unusedChargedBytes": 2266801,
+          "admitted": 19,
+          "rejected": 4,
+          "completed": 14,
+          "failed": 4,
+          "cancelled": 0,
+          "availableSlots": 3,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 501955.18302840553
+        },
+        "download": {
+          "activeTransfers": 0,
+          "concurrencyLimit": 20,
+          "bandwidthLimit": 10485760,
+          "burstCapacityBytes": 1048576,
+          "waitingOperations": 0,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 154468352,
+          "consumedBytes": 154468352,
+          "unusedChargedBytes": 0,
+          "admitted": 11,
+          "rejected": 0,
+          "completed": 11,
+          "failed": 0,
+          "cancelled": 0,
+          "availableSlots": 20,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 0
+        },
+        "storage": {
+          "stagedBytes": 88473600,
+          "hashedBytes": 88670218,
+          "mergedBytes": 0,
+          "committedPayloadBytes": 87425024,
+          "multipartPartBytes": 1048576,
+          "deduplicatedFiles": 7,
+          "committedFiles": 13,
+          "failedCommits": 0,
+          "activeTemporaryFiles": 1,
+          "activeTemporaryBytes": 1310720,
+          "totalTemporaryFilesCreated": 19,
+          "totalTemporaryFilesDeleted": 11,
+          "stagingSeconds": 81.729325,
+          "hashingSeconds": 0.6078502,
+          "mergeSeconds": 0,
+          "commitSeconds": 0.117079,
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0
+        },
+        "recovery": {
+          "updatedUtc": "2026-12-02T09:38:20.5238474Z",
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0,
+          "failures": 0
+        },
+        "integrity": {
+          "checkedUtc": "2026-12-02T09:38:20.7913038Z",
+          "isConsistent": true,
+          "missingFiles": 0,
+          "hashMismatches": 0,
+          "sizeMismatches": 0,
+          "referenceCountMismatches": 0,
+          "orphanFiles": 0
+        },
+        "health": {
+          "liveness": "Healthy",
+          "readiness": "Ready",
+          "diagnosticsDegraded": false,
+          "reasonCodes": [],
+          "storageWritable": true,
+          "temporaryStorageFreeBytes": 91546058752
+        },
+        "history": [
+          {
+            "timestampUtc": "2026-12-02T09:39:29.7702112Z",
+            "uploadBytesPerSecond": 953010.7623287805,
+            "downloadBytesPerSecond": 844943.1977617277,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:30.7750749Z",
+            "uploadBytesPerSecond": 934127.683187282,
+            "downloadBytesPerSecond": 260875.18138032052,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:31.7756945Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:32.7783886Z",
+            "uploadBytesPerSecond": 1111767.7858172227,
+            "downloadBytesPerSecond": 1045757.683044196,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:33.7668728Z",
+            "uploadBytesPerSecond": 88.01355530149651,
+            "downloadBytesPerSecond": 66299.49839355028,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:34.7736271Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:35.7778291Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:36.7680962Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:37.7714366Z",
+            "uploadBytesPerSecond": 65437.51069553867,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:38.7762521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:39.7681946Z",
+            "uploadBytesPerSecond": 66189.32044952203,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:40.7720377Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:41.776627Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:42.7803665Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:43.7816099Z",
+            "uploadBytesPerSecond": 65780.21545812092,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:44.7666034Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:45.7730506Z",
+            "uploadBytesPerSecond": 65235.414237329096,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:46.7717521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:47.7775857Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:48.7771435Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:49.779201Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:50.7806914Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:51.7816137Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:52.7668608Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:53.7674848Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:54.7670269Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:55.7682995Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:56.7691555Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:57.769459Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:58.7709926Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:59.7699475Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:00.7721758Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:01.7752042Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:02.7783947Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:03.7814407Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:04.7716181Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:05.7715874Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:06.7722569Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:07.7751826Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:08.7786134Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:09.7708882Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:10.7767948Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:11.7664579Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:12.7662699Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:13.7810755Z",
+            "uploadBytesPerSecond": 396032.54022568854,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:14.7806947Z",
+            "uploadBytesPerSecond": 647286.6162007725,
+            "downloadBytesPerSecond": 437160.5581726638,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:15.7755943Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 614717.3041380256,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:16.7786057Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:17.7735007Z",
+            "uploadBytesPerSecond": 433042.63936971844,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:18.7737041Z",
+            "uploadBytesPerSecond": 617984.2402071179,
+            "downloadBytesPerSecond": 467320.90019680996,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:19.7819155Z",
+            "uploadBytesPerSecond": 495812.78208375385,
+            "downloadBytesPerSecond": 576426.8438993734,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:20.770608Z",
+            "uploadBytesPerSecond": 555194.8097922448,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:21.7767256Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:22.7805474Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:23.767728Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:24.7721171Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:25.7762442Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:26.7804657Z",
+            "uploadBytesPerSecond": 306044.96995036054,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:27.769736Z",
+            "uploadBytesPerSecond": 513412.8687402965,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:28.7734272Z",
+            "uploadBytesPerSecond": 501955.18302840553,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 10485760
+          }
+        ]
+      },
+      "afterIncrease": {
+        "scope": "Process",
+        "updatedUtc": "2026-12-02T09:40:30.1592088Z",
+        "sampledUtc": "2026-12-02T09:40:29.7720046Z",
+        "sampleIntervalSeconds": 0.9985772,
+        "configuration": {
+          "persistedRevision": 1012,
+          "appliedRevision": 1012,
+          "status": "Applied"
+        },
+        "upload": {
+          "activeTransfers": 1,
+          "concurrencyLimit": 4,
+          "bandwidthLimit": 5242880,
+          "burstCapacityBytes": 524288,
+          "waitingOperations": 0,
+          "outstandingReservations": 1,
+          "outstandingBytes": 4,
+          "grantedBytes": 98773565,
+          "consumedBytes": 96489948,
+          "unusedChargedBytes": 2283613,
+          "admitted": 19,
+          "rejected": 4,
+          "completed": 14,
+          "failed": 4,
+          "cancelled": 0,
+          "availableSlots": 3,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 4474865.8391158935
+        },
+        "download": {
+          "activeTransfers": 0,
+          "concurrencyLimit": 20,
+          "bandwidthLimit": 10485760,
+          "burstCapacityBytes": 1048576,
+          "waitingOperations": 0,
+          "outstandingReservations": 0,
+          "outstandingBytes": 0,
+          "grantedBytes": 154468352,
+          "consumedBytes": 154468352,
+          "unusedChargedBytes": 0,
+          "admitted": 11,
+          "rejected": 0,
+          "completed": 11,
+          "failed": 0,
+          "cancelled": 0,
+          "availableSlots": 20,
+          "excessTransfers": 0,
+          "measuredBytesPerSecond": 0
+        },
+        "storage": {
+          "stagedBytes": 88473600,
+          "hashedBytes": 88670218,
+          "mergedBytes": 0,
+          "committedPayloadBytes": 87425024,
+          "multipartPartBytes": 1048576,
+          "deduplicatedFiles": 7,
+          "committedFiles": 13,
+          "failedCommits": 0,
+          "activeTemporaryFiles": 1,
+          "activeTemporaryBytes": 7602176,
+          "totalTemporaryFilesCreated": 19,
+          "totalTemporaryFilesDeleted": 11,
+          "stagingSeconds": 81.729325,
+          "hashingSeconds": 0.6078502,
+          "mergeSeconds": 0,
+          "commitSeconds": 0.117079,
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0
+        },
+        "recovery": {
+          "updatedUtc": "2026-12-02T09:38:20.5238474Z",
+          "reclaimedFiles": 0,
+          "reclaimedBytes": 0,
+          "failures": 0
+        },
+        "integrity": {
+          "checkedUtc": "2026-12-02T09:38:20.7913038Z",
+          "isConsistent": true,
+          "missingFiles": 0,
+          "hashMismatches": 0,
+          "sizeMismatches": 0,
+          "referenceCountMismatches": 0,
+          "orphanFiles": 0
+        },
+        "health": {
+          "liveness": "Healthy",
+          "readiness": "Ready",
+          "diagnosticsDegraded": false,
+          "reasonCodes": [],
+          "storageWritable": true,
+          "temporaryStorageFreeBytes": 91546058752
+        },
+        "history": [
+          {
+            "timestampUtc": "2026-12-02T09:39:30.7750749Z",
+            "uploadBytesPerSecond": 934127.683187282,
+            "downloadBytesPerSecond": 260875.18138032052,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:31.7756945Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:32.7783886Z",
+            "uploadBytesPerSecond": 1111767.7858172227,
+            "downloadBytesPerSecond": 1045757.683044196,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:33.7668728Z",
+            "uploadBytesPerSecond": 88.01355530149651,
+            "downloadBytesPerSecond": 66299.49839355028,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:34.7736271Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:35.7778291Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:36.7680962Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:37.7714366Z",
+            "uploadBytesPerSecond": 65437.51069553867,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:38.7762521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:39.7681946Z",
+            "uploadBytesPerSecond": 66189.32044952203,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:40.7720377Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:41.776627Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:42.7803665Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:43.7816099Z",
+            "uploadBytesPerSecond": 65780.21545812092,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:44.7666034Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:45.7730506Z",
+            "uploadBytesPerSecond": 65235.414237329096,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:46.7717521Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:47.7775857Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:48.7771435Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:49.779201Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:50.7806914Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:51.7816137Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:52.7668608Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:53.7674848Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:54.7670269Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:55.7682995Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:56.7691555Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:57.769459Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:58.7709926Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:39:59.7699475Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:00.7721758Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:01.7752042Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:02.7783947Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:03.7814407Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:04.7716181Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:05.7715874Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:06.7722569Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:07.7751826Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:08.7786134Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:09.7708882Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:10.7767948Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:11.7664579Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:12.7662699Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:13.7810755Z",
+            "uploadBytesPerSecond": 396032.54022568854,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:14.7806947Z",
+            "uploadBytesPerSecond": 647286.6162007725,
+            "downloadBytesPerSecond": 437160.5581726638,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:15.7755943Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 614717.3041380256,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:16.7786057Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:17.7735007Z",
+            "uploadBytesPerSecond": 433042.63936971844,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:18.7737041Z",
+            "uploadBytesPerSecond": 617984.2402071179,
+            "downloadBytesPerSecond": 467320.90019680996,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:19.7819155Z",
+            "uploadBytesPerSecond": 495812.78208375385,
+            "downloadBytesPerSecond": 576426.8438993734,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:20.770608Z",
+            "uploadBytesPerSecond": 555194.8097922448,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:21.7767256Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:22.7805474Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:23.767728Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:24.7721171Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:25.7762442Z",
+            "uploadBytesPerSecond": 0,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 1048576,
+            "downloadLimit": 1048576
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:26.7804657Z",
+            "uploadBytesPerSecond": 306044.96995036054,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:27.769736Z",
+            "uploadBytesPerSecond": 513412.8687402965,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:28.7734272Z",
+            "uploadBytesPerSecond": 501955.18302840553,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 524288,
+            "downloadLimit": 10485760
+          },
+          {
+            "timestampUtc": "2026-12-02T09:40:29.7720046Z",
+            "uploadBytesPerSecond": 4474865.8391158935,
+            "downloadBytesPerSecond": 0,
+            "uploadLimit": 5242880,
+            "downloadLimit": 10485760
+          }
+        ]
+      }
+    },
+    {
+      "name": "parallel-multipart-parts",
+      "configuredBytesPerSecond": 5242880,
+      "concurrency": 4,
+      "payloadBytes": 20971520,
+      "seconds": 3.9427762,
+      "observationWindowSeconds": 3.9516346,
+      "clientPayloadBytesPerSecond": 5318972.961234776,
+      "applicationBodyBytes": 20972220,
+      "schedulerGrantedBytes": 21071749,
+      "burstCapacityBytes": 524288,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 21242234.011648,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "20-short-uploads",
+      "configuredBytesPerSecond": 52428800,
+      "concurrency": 20,
+      "payloadBytes": 1310720,
+      "seconds": 0.4365789,
+      "observationWindowSeconds": 0.4527316,
+      "clientPayloadBytesPerSecond": 3002252.284753111,
+      "applicationBodyBytes": 1317240,
+      "schedulerGrantedBytes": 1340040,
+      "burstCapacityBytes": 5242880,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 28979054.510080002,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "50-short-downloads",
+      "configuredBytesPerSecond": 104857600,
+      "concurrency": 50,
+      "payloadBytes": 3276800,
+      "seconds": 0.4950886,
+      "observationWindowSeconds": 0.5125837,
+      "clientPayloadBytesPerSecond": 6618613.314869299,
+      "applicationBodyBytes": 3276800,
+      "schedulerGrantedBytes": 3276800,
+      "burstCapacityBytes": 10485760,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 64234056.58112,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "standard-128MiB",
+      "configuredBytesPerSecond": 52428800,
+      "concurrency": 1,
+      "payloadBytes": 134217728,
+      "seconds": 2.8199337,
+      "observationWindowSeconds": 2.8411067,
+      "clientPayloadBytesPerSecond": 47596058.02079673,
+      "applicationBodyBytes": 134218054,
+      "schedulerGrantedBytes": 136003108,
+      "burstCapacityBytes": 5242880,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 154198694.95296,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "multipart-256MiB",
+      "configuredBytesPerSecond": 52428800,
+      "concurrency": 4,
+      "payloadBytes": 268435456,
+      "seconds": 5.0913265,
+      "observationWindowSeconds": 5.1049741,
+      "clientPayloadBytesPerSecond": 52724070.2398481,
+      "applicationBodyBytes": 268436204,
+      "schedulerGrantedBytes": 270984091,
+      "burstCapacityBytes": 5242880,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 272890546.09408,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "multipart-256MiB-completion-observation",
+      "seconds": 5.3367991,
+      "note": "Queue request through first completed status; includes queue/polling/hash validation and is not pure assembly CPU time."
+    },
+    {
+      "name": "multipart-1GiB-upload",
+      "configuredBytesPerSecond": 52428800,
+      "concurrency": 4,
+      "payloadBytes": 1073741824,
+      "seconds": 20.6205587,
+      "observationWindowSeconds": 20.6387773,
+      "clientPayloadBytesPerSecond": 52071422.487694286,
+      "applicationBodyBytes": 1073744912,
+      "schedulerGrantedBytes": 1084903547,
+      "burstCapacityBytes": 5242880,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 1087309207.30624,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "multipart-1GiB-completion-observation",
+      "seconds": 12.8140064,
+      "note": "Queue acceptance through first completed status; includes queue/polling, not a pure assembly CPU measurement."
+    },
+    {
+      "name": "multipart-1GiB-download",
+      "configuredBytesPerSecond": 104857600,
+      "concurrency": 1,
+      "payloadBytes": 1073741824,
+      "seconds": 13.6953922,
+      "observationWindowSeconds": 13.7055712,
+      "clientPayloadBytesPerSecond": 78401684.91122144,
+      "applicationBodyBytes": 1073741824,
+      "schedulerGrantedBytes": 1073741824,
+      "burstCapacityBytes": 10485760,
+      "startingOutstandingBytes": 0,
+      "budgetCeilingBytes": 1447619062.66112,
+      "grantedBudgetPassed": true,
+      "protocol": "HTTPS HTTP/1.1",
+      "measurementWindow": "Before statistics request through after statistics response; includes application processing and loopback observations."
+    },
+    {
+      "name": "restart-recovery",
+      "persistedRevision": 1021,
+      "configurationStatus": "Applied",
+      "orphanTempFilesAfterRestart": 0
+    }
+  ],
+  "firstProcessLastStatistics": {
+    "scope": "Process",
+    "updatedUtc": "2026-12-02T09:42:07.8358258Z",
+    "sampledUtc": "2026-12-02T09:42:07.7743851Z",
+    "sampleIntervalSeconds": 0.9991599,
+    "configuration": {
+      "persistedRevision": 1021,
+      "appliedRevision": 1021,
+      "status": "Applied"
+    },
+    "upload": {
+      "activeTransfers": 1,
+      "concurrencyLimit": 2,
+      "bandwidthLimit": 786432,
+      "burstCapacityBytes": 78643,
+      "waitingOperations": 0,
+      "outstandingReservations": 1,
+      "outstandingBytes": 4096,
+      "grantedBytes": 1692238198,
+      "consumedBytes": 1673551241,
+      "unusedChargedBytes": 18682861,
+      "admitted": 78,
+      "rejected": 4,
+      "completed": 71,
+      "failed": 6,
+      "cancelled": 0,
+      "availableSlots": 1,
+      "excessTransfers": 0,
+      "measuredBytesPerSecond": 0
+    },
+    "download": {
+      "activeTransfers": 0,
+      "concurrencyLimit": 3,
+      "bandwidthLimit": 1572864,
+      "burstCapacityBytes": 157286,
+      "waitingOperations": 0,
+      "outstandingReservations": 0,
+      "outstandingBytes": 0,
+      "grantedBytes": 1589243643,
+      "consumedBytes": 1589243638,
+      "unusedChargedBytes": 5,
+      "admitted": 72,
+      "rejected": 1,
+      "completed": 70,
+      "failed": 0,
+      "cancelled": 2,
+      "availableSlots": 3,
+      "excessTransfers": 0,
+      "measuredBytesPerSecond": 0
+    },
+    "storage": {
+      "stagedBytes": 3036348416,
+      "hashedBytes": 3036610570,
+      "mergedBytes": 1363148800,
+      "committedPayloadBytes": 1665859584,
+      "multipartPartBytes": 1370488832,
+      "deduplicatedFiles": 33,
+      "committedFiles": 47,
+      "failedCommits": 0,
+      "activeTemporaryFiles": 1,
+      "activeTemporaryBytes": 0,
+      "totalTemporaryFilesCreated": 80,
+      "totalTemporaryFilesDeleted": 38,
+      "stagingSeconds": 222.4270303,
+      "hashingSeconds": 13.9103315,
+      "mergeSeconds": 14.5359869,
+      "commitSeconds": 0.33767,
+      "reclaimedFiles": 1,
+      "reclaimedBytes": 6291456
+    },
+    "recovery": {
+      "updatedUtc": "2026-12-02T09:38:20.5238474Z",
+      "reclaimedFiles": 0,
+      "reclaimedBytes": 0,
+      "failures": 0
+    },
+    "integrity": {
+      "checkedUtc": "2026-12-02T09:38:20.7913038Z",
+      "isConsistent": true,
+      "missingFiles": 0,
+      "hashMismatches": 0,
+      "sizeMismatches": 0,
+      "referenceCountMismatches": 0,
+      "orphanFiles": 0
+    },
+    "health": {
+      "liveness": "Healthy",
+      "readiness": "Ready",
+      "diagnosticsDegraded": false,
+      "reasonCodes": [],
+      "storageWritable": true,
+      "temporaryStorageFreeBytes": 90029613056
+    },
+    "history": [
+      {
+        "timestampUtc": "2026-12-02T09:41:08.7734215Z",
+        "uploadBytesPerSecond": 51931302.739919394,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:09.7822361Z",
+        "uploadBytesPerSecond": 51945961.54358941,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:10.7760252Z",
+        "uploadBytesPerSecond": 42386921.93343638,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:11.7774555Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:12.778229Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:13.7786529Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 104867127.3114454,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:14.7762005Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 104864190.94186583,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:15.7727427Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 59121281.74375721,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:16.7723421Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:17.7720821Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:18.7783694Z",
+        "uploadBytesPerSecond": 14776946.427034663,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:19.7800337Z",
+        "uploadBytesPerSecond": 51904966.183787085,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:20.7793048Z",
+        "uploadBytesPerSecond": 51928007.32453886,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:21.7783506Z",
+        "uploadBytesPerSecond": 51943996.96190105,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:22.7788809Z",
+        "uploadBytesPerSecond": 51912471.81619587,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:23.7797626Z",
+        "uploadBytesPerSecond": 51897896.814168625,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:24.7761249Z",
+        "uploadBytesPerSecond": 51929166.53619205,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:25.7709873Z",
+        "uploadBytesPerSecond": 51976933.69454911,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:26.7698837Z",
+        "uploadBytesPerSecond": 51977601.480994426,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:27.7678915Z",
+        "uploadBytesPerSecond": 51972037.891090415,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:28.7688632Z",
+        "uploadBytesPerSecond": 52028954.26224794,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:29.7665801Z",
+        "uploadBytesPerSecond": 51971483.29064921,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:30.7666783Z",
+        "uploadBytesPerSecond": 51944271.87807438,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:31.7857395Z",
+        "uploadBytesPerSecond": 51776547.2331882,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:32.7709502Z",
+        "uploadBytesPerSecond": 51446760.576189436,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:33.7692612Z",
+        "uploadBytesPerSecond": 51423269.76029817,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:34.7676906Z",
+        "uploadBytesPerSecond": 51944480.61235364,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:35.768025Z",
+        "uploadBytesPerSecond": 51987532.16425713,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:36.7824984Z",
+        "uploadBytesPerSecond": 51923472.61904821,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:37.7760484Z",
+        "uploadBytesPerSecond": 51979583.72112615,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:38.774429Z",
+        "uploadBytesPerSecond": 51820261.73184856,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:39.7727916Z",
+        "uploadBytesPerSecond": 21420675.64049644,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:41.7815036Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:42.7806866Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:43.780023Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:44.7725649Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:45.7746896Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:46.7718059Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:47.7687149Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:48.7983868Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:49.7760769Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:50.7761617Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:51.7720114Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:52.768413Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 57945739.53830253,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:53.7773465Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 34881217.15839377,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:54.7708118Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 115392320.1947768,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:55.76724Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 104857178.3267008,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:56.7767418Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 104857683.32154204,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:57.7732404Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 104849582.32756172,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:58.769931Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 104855211.32186973,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:41:59.7815073Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 104845254.8759792,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:42:00.7758308Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 104874968.63442193,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:42:01.7721719Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 104857852.05123301,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:42:02.7687739Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 104798848.40642439,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:42:03.7799491Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 27285718.990280326,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:42:04.7768975Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 52428800,
+        "downloadLimit": 104857600
+      },
+      {
+        "timestampUtc": "2026-12-02T09:42:05.7739696Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 786432,
+        "downloadLimit": 1572864
+      },
+      {
+        "timestampUtc": "2026-12-02T09:42:06.7752253Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 786432,
+        "downloadLimit": 1572864
+      },
+      {
+        "timestampUtc": "2026-12-02T09:42:07.7743851Z",
+        "uploadBytesPerSecond": 0,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 786432,
+        "downloadLimit": 1572864
+      }
+    ]
+  },
+  "finalStatistics": {
+    "scope": "Process",
+    "updatedUtc": "2026-12-02T09:42:10.557963Z",
+    "sampledUtc": "2026-12-02T09:42:10.5064904Z",
+    "sampleIntervalSeconds": 1.0528678,
+    "configuration": {
+      "persistedRevision": 1021,
+      "appliedRevision": 1021,
+      "status": "Applied"
+    },
+    "upload": {
+      "activeTransfers": 0,
+      "concurrencyLimit": 2,
+      "bandwidthLimit": 786432,
+      "burstCapacityBytes": 78643,
+      "waitingOperations": 0,
+      "outstandingReservations": 0,
+      "outstandingBytes": 0,
+      "grantedBytes": 135377,
+      "consumedBytes": 131398,
+      "unusedChargedBytes": 3979,
+      "admitted": 1,
+      "rejected": 0,
+      "completed": 1,
+      "failed": 0,
+      "cancelled": 0,
+      "availableSlots": 2,
+      "excessTransfers": 0,
+      "measuredBytesPerSecond": 124800.09361099276
+    },
+    "download": {
+      "activeTransfers": 0,
+      "concurrencyLimit": 3,
+      "bandwidthLimit": 1572864,
+      "burstCapacityBytes": 157286,
+      "waitingOperations": 0,
+      "outstandingReservations": 0,
+      "outstandingBytes": 0,
+      "grantedBytes": 131072,
+      "consumedBytes": 131072,
+      "unusedChargedBytes": 0,
+      "admitted": 1,
+      "rejected": 0,
+      "completed": 1,
+      "failed": 0,
+      "cancelled": 0,
+      "availableSlots": 3,
+      "excessTransfers": 0,
+      "measuredBytesPerSecond": 0
+    },
+    "storage": {
+      "stagedBytes": 131072,
+      "hashedBytes": 131072,
+      "mergedBytes": 0,
+      "committedPayloadBytes": 131072,
+      "multipartPartBytes": 0,
+      "deduplicatedFiles": 0,
+      "committedFiles": 1,
+      "failedCommits": 0,
+      "activeTemporaryFiles": 0,
+      "activeTemporaryBytes": 0,
+      "totalTemporaryFilesCreated": 1,
+      "totalTemporaryFilesDeleted": 0,
+      "stagingSeconds": 0.0710691,
+      "hashingSeconds": 0.002378,
+      "mergeSeconds": 0,
+      "commitSeconds": 0.0278485,
+      "reclaimedFiles": 1,
+      "reclaimedBytes": 0
+    },
+    "recovery": {
+      "updatedUtc": "2026-12-02T09:42:09.1814959Z",
+      "reclaimedFiles": 1,
+      "reclaimedBytes": 0,
+      "failures": 0
+    },
+    "integrity": {
+      "checkedUtc": null,
+      "isConsistent": null,
+      "missingFiles": 0,
+      "hashMismatches": 0,
+      "sizeMismatches": 0,
+      "referenceCountMismatches": 0,
+      "orphanFiles": 0
+    },
+    "health": {
+      "liveness": "Healthy",
+      "readiness": "Ready",
+      "diagnosticsDegraded": false,
+      "reasonCodes": [],
+      "storageWritable": true,
+      "temporaryStorageFreeBytes": 90029252608
+    },
+    "history": [
+      {
+        "timestampUtc": "2026-12-02T09:42:10.5064904Z",
+        "uploadBytesPerSecond": 124800.09361099276,
+        "downloadBytesPerSecond": 0,
+        "uploadLimit": 786432,
+        "downloadLimit": 1572864
+      }
+    ]
+  },
+  "resources": {
+    "peakWorkingSetBytes": 176566272,
+    "peakPrivateBytes": 80728064,
+    "peakHandleCount": 895,
+    "peakAspNetTempBytes": 0,
+    "peakApplicationTempBytes": 2145910784,
+    "peakDataPathTempBytes": 0,
+    "peakTotalTrackedTempBytes": 2145910784,
+    "samplingIntervalMilliseconds": 20,
+    "managedAllocations": null,
+    "physicalDiskReadBytes": null,
+    "physicalDiskWriteBytes": null
+  },
+  "runtimeCounterEvidenceFile": "runtime-counters.json",
+  "remainingApplicationTempFiles": [],
+  "failures": [],
+  "limitations": [
+    "Direct Windows loopback Kestrel HTTPS only; reverse proxy, Linux execution and MSI install/upgrade are not established by this harness.",
+    "Client payload, application body bytes and prepaid scheduler grants are measured separately; physical wire/disk I/O and managed allocations unavailable.",
+    "Empirical static grant ceiling uses the complete statistics observation window plus declared burst and pre-existing outstanding grants; no broad percentage tolerance."
+  ]
+}

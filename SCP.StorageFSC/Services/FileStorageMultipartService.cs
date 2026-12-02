@@ -7,6 +7,7 @@ using SCP.StorageFSC;
 using SCP.StorageFSC.Services;
 using SCP.StorageFSC.InterfacesService;
 using SCP.StorageFSC.SecurityPermission;
+using SCP.StorageFSC.Data.Repositories;
 
 namespace scp.filestorage.Services
 {
@@ -20,6 +21,7 @@ namespace scp.filestorage.Services
         private readonly ApplicationPaths _applicationPaths;
         private readonly SystemSettingsRuntimeOptions _runtimeOptions;
         private readonly ILogger<FileStorageMultipartService> _logger;
+        private readonly IStoredFileRepository _storedFileRepository;
 
         public FileStorageMultipartService(
             IMultipartUploadSessionRepository sessionRepository,
@@ -29,7 +31,8 @@ namespace scp.filestorage.Services
             SystemSettingsRuntimeOptions runtimeOptions,
             ApplicationPaths applicationPaths,
             ILogger<FileStorageMultipartService> logger,
-            ITenantAuthorizationService authorizationService)
+            ITenantAuthorizationService authorizationService,
+            IStoredFileRepository storedFileRepository)
         {
             _authorizationService = authorizationService;
             _sessionRepository = sessionRepository;
@@ -39,6 +42,7 @@ namespace scp.filestorage.Services
             _runtimeOptions = runtimeOptions;
             _applicationPaths = applicationPaths;
             _logger = logger;
+            _storedFileRepository = storedFileRepository;
         }
 
         public async Task<InitMultipartUploadResultDto> InitAsync(
@@ -168,6 +172,7 @@ namespace scp.filestorage.Services
             StagedFile? ownedStage = null;
             string? publishedPath = null;
             var registered = false;
+            long measuredPartBytes = 0;
             try
             {
                 var staged = request.TrustedStagedFile;
@@ -203,6 +208,7 @@ namespace scp.filestorage.Services
                 if (existing is null) await _partRepository.InsertAsync(part, cancellationToken);
                 else await _partRepository.UpdateAsync(part, cancellationToken);
                 registered = true;
+                measuredPartBytes = part.SizeInBytes;
                 if (existing is not null && !existing.StorageKey.Equals(part.StorageKey, StringComparison.Ordinal))
                     TryDelete(FileStoragePathBuilder.ResolveUnderRoot(uploadDirectory, existing.StorageKey, allowRooted: true));
                 if (session.Status == MultipartUploadStatus.Created)
@@ -239,9 +245,11 @@ namespace scp.filestorage.Services
                         if (persisted is null || !Path.GetFullPath(persisted.StorageKey).Equals(Path.GetFullPath(publishedPath),
                             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
                             TryDelete(publishedPath);
+                        else measuredPartBytes = persisted.SizeInBytes;
                     }
                     catch (Exception ex) { _logger.LogWarning(ex, "Part publication state is uncertain; startup recovery will reconcile the retained temporary file."); }
                 }
+                if (measuredPartBytes > 0) StorageTransferMetrics.RecordPart(measuredPartBytes);
             }
         }
 
@@ -262,16 +270,7 @@ namespace scp.filestorage.Services
                 .OrderBy(x => x.PartNumber)
                 .Select(x => x.PartNumber)
                 .ToArray();
-            var finalRelativePath = string.Empty;
-            var finalPhysicalPath = string.Empty;
-
-            if (!string.IsNullOrWhiteSpace(session.FinalChecksumSha256))
-            {
-                finalRelativePath = FileStoragePathBuilder
-                    .BuildStorageRelativePath(session.FinalChecksumSha256, session.OriginalFileName)
-                    .Replace('\\', '/');
-                finalPhysicalPath = FileStoragePathBuilder.ResolveUnderRoot(GetFilesRootPath(), finalRelativePath);
-            }
+            var (finalRelativePath, finalPhysicalPath) = await GetStoredPathsAsync(session, cancellationToken);
 
             return new MultipartUploadStatusDto
             {
@@ -314,27 +313,7 @@ namespace scp.filestorage.Services
             await _authorizationService.DemandAdminOrSameTenantAsync(session.TenantId, cancellationToken);
             if (session.Status == MultipartUploadStatus.Completed)
             {
-                var completedAt = session.CompletedAtUtc ?? session.UpdatedUtc ?? session.CreatedUtc;
-                var relativePath = FileStoragePathBuilder.BuildStorageRelativePath(
-                    GetCompletedSessionChecksum(session),
-                    session.OriginalFileName);
-                var physicalPath = FileStoragePathBuilder.ResolveUnderRoot(GetFilesRootPath(), relativePath);
-
-                return new CompleteMultipartUploadResultDto
-                {
-                    UploadId = session.UploadId,
-                    TenantId = session.TenantId,
-                    FileName = session.OriginalFileName,
-                    FileSize = session.TotalFileSize,
-                    ContentType = session.ContentType,
-                    FinalChecksumSha256 = session.FinalChecksumSha256,
-                    RelativePath = relativePath.Replace('\\', '/'),
-                    PhysicalPath = physicalPath,
-                    CompletedAtUtc = completedAt,
-                    Status = session.Status,
-                    StoredFileId = session.StoredFileId,
-                FileGuid = session.Status == MultipartUploadStatus.Completed ? session.UploadId : null
-                };
+                return await CreateCompleteResultAsync(session, MultipartUploadStatus.Completed, cancellationToken);
             }
 
             if (session.Status == MultipartUploadStatus.Completing)
@@ -342,7 +321,7 @@ namespace scp.filestorage.Services
                 // A failed/interrupted queue publication must be recoverable without restart.
                 await _backgroundTaskQueue.QueueAsync(
                     FileStorageBackgroundTask.MergeMultipartUpload(session.TenantId, session.UploadId), CancellationToken.None);
-                return CreateCompleteResult(session, MultipartUploadStatus.Completing);
+                return await CreateCompleteResultAsync(session, MultipartUploadStatus.Completing, cancellationToken);
             }
 
             EnsureSessionCanComplete(session);
@@ -365,7 +344,7 @@ namespace scp.filestorage.Services
                 session.UploadId);
 
             session.Status = MultipartUploadStatus.Completing;
-            return CreateCompleteResult(session, MultipartUploadStatus.Completing);
+            return await CreateCompleteResultAsync(session, MultipartUploadStatus.Completing, cancellationToken);
         }
 
         public async Task<AbortMultipartUploadResultDto> AbortAsync(
@@ -485,20 +464,12 @@ namespace scp.filestorage.Services
         private string BuildTempStoragePrefix(Guid tenantId, Guid uploadId) =>
             Path.Combine(_applicationPaths.TempPath, tenantId.ToString("N"), uploadId.ToString("N"));
 
-        private CompleteMultipartUploadResultDto CreateCompleteResult(
+        private async Task<CompleteMultipartUploadResultDto> CreateCompleteResultAsync(
             MultipartUploadSession session,
-            MultipartUploadStatus status)
+            MultipartUploadStatus status,
+            CancellationToken cancellationToken)
         {
-            var relativePath = string.Empty;
-            var physicalPath = string.Empty;
-
-            if (!string.IsNullOrWhiteSpace(session.FinalChecksumSha256))
-            {
-                relativePath = FileStoragePathBuilder
-                    .BuildStorageRelativePath(session.FinalChecksumSha256, session.OriginalFileName)
-                    .Replace('\\', '/');
-                physicalPath = FileStoragePathBuilder.ResolveUnderRoot(GetFilesRootPath(), relativePath);
-            }
+            var (relativePath, physicalPath) = await GetStoredPathsAsync(session, cancellationToken);
 
             return new CompleteMultipartUploadResultDto
             {
@@ -510,23 +481,20 @@ namespace scp.filestorage.Services
                 FinalChecksumSha256 = session.FinalChecksumSha256,
                 RelativePath = relativePath,
                 PhysicalPath = physicalPath,
-                CompletedAtUtc = session.CompletedAtUtc ?? default,
+                CompletedAtUtc = session.CompletedAtUtc ?? (status == MultipartUploadStatus.Completed ? session.UpdatedUtc ?? session.CreatedUtc : default),
                 Status = status,
                 StoredFileId = session.StoredFileId,
                 FileGuid = session.Status == MultipartUploadStatus.Completed ? session.UploadId : null
             };
         }
 
-        private static string GetCompletedSessionChecksum(MultipartUploadSession session)
+        private async Task<(string RelativePath, string PhysicalPath)> GetStoredPathsAsync(MultipartUploadSession session, CancellationToken cancellationToken)
         {
-            if (!string.IsNullOrWhiteSpace(session.FinalChecksumSha256))
-                return session.FinalChecksumSha256;
-
-            if (!string.IsNullOrWhiteSpace(session.ExpectedChecksumSha256))
-                return session.ExpectedChecksumSha256;
-
-            throw new InvalidOperationException(
-                $"Completed multipart session '{session.UploadId}' does not have a final checksum.");
+            if (!session.StoredFileId.HasValue) return (string.Empty, string.Empty);
+            var stored = await _storedFileRepository.GetByIdAsync(session.StoredFileId.Value, cancellationToken);
+            if (stored is null) return (string.Empty, string.Empty);
+            var relative = stored.PhysicalPath.Replace('\\', '/');
+            return (relative, FileStoragePathBuilder.ResolveUnderRoot(GetFilesRootPath(), relative));
         }
 
         private string GetRootPath() => _applicationPaths.BasePath;

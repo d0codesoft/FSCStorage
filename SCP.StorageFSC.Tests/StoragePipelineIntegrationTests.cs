@@ -195,6 +195,26 @@ public sealed class StoragePipelineIntegrationTests
         foreach (var path in retained) Assert.Equal("sentinel", await File.ReadAllTextAsync(path, Token));
     }
 
+    [Fact]
+    public async Task StartupRecovery_ReclaimsFreshPrivatePublicationSiblingAndPreservesUnrelatedFiles()
+    {
+        await using var fixture = new Fixture();
+        await fixture.InitializeAsync();
+        var directory = Path.Combine(fixture.Paths.DataPath, "ab", "cd");
+        Directory.CreateDirectory(directory);
+        var interrupted = Path.Combine(directory, $".publish-{Guid.CreateVersion7():N}.tmp");
+        var unrelated = Path.Combine(directory, ".publish-keep.tmp");
+        await File.WriteAllTextAsync(interrupted, "interrupted private copy", Token);
+        await File.WriteAllTextAsync(unrelated, "keep", Token);
+
+        var recovered = await fixture.Recovery().RecoverAsync(startup: true, Token);
+
+        Assert.Equal(1, recovered.ReclaimedFiles);
+        Assert.Equal(0, recovered.Failures);
+        Assert.False(File.Exists(interrupted));
+        Assert.Equal("keep", await File.ReadAllTextAsync(unrelated, Token));
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("short")]

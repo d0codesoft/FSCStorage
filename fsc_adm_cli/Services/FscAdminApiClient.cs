@@ -456,7 +456,7 @@ namespace fsc_adm_cli.Services
         [property: JsonPropertyName("storedFileId")] Guid StoredFileId,
         [property: JsonPropertyName("fileName")] string FileName,
         [property: JsonPropertyName("contentType")] string? ContentType,
-        [property: JsonPropertyName("filestoreStateCompress")] FilestoreStateCompress FilestoreStateCompress,
+        [property: JsonPropertyName("stateCompress")] FilestoreStateCompress FilestoreStateCompress,
         [property: JsonPropertyName("fileSize")] long FileSize,
         [property: JsonPropertyName("sha256")] string Sha256);
 
@@ -480,6 +480,7 @@ namespace fsc_adm_cli.Services
 
     public sealed record SaveFileResultDto(
         [property: JsonPropertyName("success")] bool Success,
+        [property: JsonConverter(typeof(SaveFileStatusStringConverter))]
         [property: JsonPropertyName("status")] string Status,
         [property: JsonPropertyName("errorCode")] string? ErrorCode,
         [property: JsonPropertyName("errorMessage")] string? ErrorMessage,

@@ -53,7 +53,7 @@ internal sealed class RuntimeCounterSession : IAsyncDisposable
         {
             startedUtc = _startedUtc, endedUtc = DateTime.UtcNow, collectorExitCode = _collector.ExitCode,
             forcedStop, filePresent = File.Exists(Path.Combine(_workspace, "runtime-counters.json")),
-            notes = "One-second System.Runtime observations for the first server process. A crash/restart ends this collection; it does not silently continue onto the new process. Total allocated is approximate cumulative managed bytes, not live heap or physical memory."
+            notes = "One-second System.Runtime observations for the first server process. A crash/restart ends this collection; it does not silently continue onto the new process. The underlying allocation instrument is cumulative, but dotnet-counters exports it as a normalized bytes-per-second series; follow each exported name/unit. It is not live heap or physical memory."
         }, new JsonSerializerOptions { WriteIndented = true }));
         _collector.Dispose();
     }

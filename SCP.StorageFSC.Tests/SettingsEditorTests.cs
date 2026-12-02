@@ -117,6 +117,31 @@ public sealed class SettingsEditorTests
     }
 
     [Fact]
+    public void CleanupInterval_UsesServerMinimumAndAllowsDisabledZero()
+    {
+        var editor = new FileTransferSettingsEditorModel();
+        editor.Load(Response(1));
+        editor.Values.CleanupInterval = "00:00:00.0000001";
+        Assert.False(editor.TryCreateRequest(out _, out _));
+        editor.Values.CleanupInterval = "00:00:00.001";
+        Assert.True(editor.TryCreateRequest(out _, out var error), error);
+        editor.Values.CleanupEnabled = false;
+        editor.Values.CleanupInterval = "00:00:00";
+        Assert.True(editor.TryCreateRequest(out _, out error), error);
+    }
+
+    [Fact]
+    public void CleanupInterval_AdaptsToChangedServerMinimum()
+    {
+        var editor = new FileTransferSettingsEditorModel();
+        editor.Load(Response(1) with { Constraints = Constraints() with { MinCleanupIntervalMilliseconds = 250 } });
+        editor.Values.CleanupInterval = "00:00:00.249";
+        Assert.False(editor.TryCreateRequest(out _, out _));
+        editor.Values.CleanupInterval = "00:00:00.250";
+        Assert.True(editor.TryCreateRequest(out _, out var error), error);
+    }
+
+    [Fact]
     public async Task ApiClient_SendsOneFullRevisionedSnapshotAndDoesNotUsePerKeyWrites()
     {
         var calls = 0;
@@ -195,7 +220,7 @@ public sealed class SettingsEditorTests
     {
         MinConcurrency = 1, MaxConcurrency = int.MaxValue, MinBandwidth = 1, MaxBandwidth = long.MaxValue,
         MinPartSize = 1, MaxPartSize = long.MaxValue - 1048576, MinRetentionDays = 1, MaxRetentionDays = 365000,
-        MaxDelayMilliseconds = 4294967294, LogLevels = ["Debug", "Information"]
+        MaxDelayMilliseconds = 4294967294, MinCleanupIntervalMilliseconds = 1, LogLevels = ["Debug", "Information"]
     };
     private static FileTransferSettingsResponseModel Response(long revision) => new()
     {

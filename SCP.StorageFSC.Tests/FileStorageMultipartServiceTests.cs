@@ -33,7 +33,7 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
 
     private readonly TestCurrentTenantAccessor _currentTenant = new();
     private readonly List<FileTransferLimiter> _limiters = [];
-    private bool _failNextMultipartCommit;
+    private Exception? _nextMultipartCommitFailure;
 
     public FileStorageMultipartServiceTests()
     {
@@ -324,8 +324,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Empty(Directory.GetFiles(Path.Combine(_rootPath, "temp"), "*.stage", SearchOption.AllDirectories));
     }
 
-    [Fact]
-    public async Task MultipartBackgroundProcessor_TransientCommitFailure_CanRetryWithoutNetworkAccounting()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MultipartBackgroundProcessor_TransientCommitFailure_CanRetryWithoutNetworkAccounting(bool permissionFailure)
     {
         var ct = TestContext.Current.CancellationToken;
         var service = CreateService();
@@ -335,8 +337,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         await UploadPartAsync(service, init.UploadId, 3, "o", ct);
         await service.CompleteAsync(new() { UploadId = init.UploadId }, ct);
         var before = Assert.Single(_limiters).GetSnapshot();
-        _failNextMultipartCommit = true;
-        await Assert.ThrowsAsync<IOException>(() => CreateProcessor().MergePartsAsync(init.UploadId, ct));
+        _nextMultipartCommitFailure = permissionFailure ? new UnauthorizedAccessException("Filesystem access denied.") : new IOException("Temporary storage commit failure.");
+        if (permissionFailure) await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CreateProcessor().MergePartsAsync(init.UploadId, ct));
+        else await Assert.ThrowsAsync<IOException>(() => CreateProcessor().MergePartsAsync(init.UploadId, ct));
         var failed = await service.GetStatusAsync(init.UploadId, ct);
         Assert.True(failed!.CanRetryCompletion);
         Assert.Equal("complete.retryable_storage_failed", failed.ErrorCode);
@@ -355,6 +358,24 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Empty(_parts.Items);
         Assert.Equal(before.Upload, Assert.Single(_limiters).GetSnapshot().Upload);
         Assert.Equal(before.Download, Assert.Single(_limiters).GetSnapshot().Download);
+    }
+
+    [Fact]
+    public async Task MultipartBackgroundProcessor_TenantBusinessDenialIsNotRetryableFilesystemFailure()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var service = CreateService();
+        var init = await InitAsync(service, cancellationToken: ct);
+        await UploadPartAsync(service, init.UploadId, 1, "he", ct);
+        await UploadPartAsync(service, init.UploadId, 2, "ll", ct);
+        await UploadPartAsync(service, init.UploadId, 3, "o", ct);
+        await service.CompleteAsync(new() { UploadId = init.UploadId }, ct);
+        _nextMultipartCommitFailure = new SCP.StorageFSC.Data.StorageTenantUnavailableException();
+        await Assert.ThrowsAsync<SCP.StorageFSC.Data.StorageTenantUnavailableException>(() => CreateProcessor().MergePartsAsync(init.UploadId, ct));
+        var failed = await service.GetStatusAsync(init.UploadId, ct);
+        Assert.False(failed!.CanRetryCompletion);
+        Assert.Equal("complete.integrity_failed", failed.ErrorCode);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CompleteAsync(new() { UploadId = init.UploadId }, ct));
     }
 
     [Fact]
@@ -699,7 +720,8 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             CreateTransferLimiter(),
             runtimeOptions,
             CreateApplicationPaths(),
-            NullLogger<FileStorageMultipartService>.Instance);
+            NullLogger<FileStorageMultipartService>.Instance,
+            _storedFiles);
     }
 
     private FileTransferLimiter CreateTransferLimiter()
@@ -720,9 +742,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             _parts,
             new TestFileStorageService(CreateApplicationPaths(), _storedFiles, () =>
             {
-                if (!_failNextMultipartCommit) return false;
-                _failNextMultipartCommit = false;
-                return true;
+                var failure = _nextMultipartCommitFailure;
+                _nextMultipartCommitFailure = null;
+                return failure;
             }),
             CreateApplicationPaths(),
             NullLogger<MultipartUploadBackgroundTaskProcessor>.Instance);
@@ -1041,13 +1063,13 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
     {
         private readonly ApplicationPaths _applicationPaths;
         private readonly InMemoryStoredFileRepository _storedFiles;
-        private readonly Func<bool> _shouldFailCommit;
+        private readonly Func<Exception?> _commitFailure;
 
-        public TestFileStorageService(ApplicationPaths applicationPaths, InMemoryStoredFileRepository storedFiles, Func<bool> shouldFailCommit)
+        public TestFileStorageService(ApplicationPaths applicationPaths, InMemoryStoredFileRepository storedFiles, Func<Exception?> commitFailure)
         {
             _applicationPaths = applicationPaths;
             _storedFiles = storedFiles;
-            _shouldFailCommit = shouldFailCommit;
+            _commitFailure = commitFailure;
         }
 
         public Task<SCP.StorageFSC.Data.Dto.SaveFileResult> SaveFileAsync(
@@ -1070,7 +1092,7 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             MultipartUploadSession session, StagedFile staged, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (_shouldFailCommit()) throw new IOException("Temporary storage commit failure.");
+            if (_commitFailure() is { } failure) throw failure;
             var relativePath = scp.filestorage.Common.FileStoragePathBuilder
                 .BuildStorageRelativePath(staged.Sha256, session.OriginalFileName)
                 .Replace('\\', '/');

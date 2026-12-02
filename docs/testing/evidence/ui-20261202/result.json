@@ -1,0 +1,25 @@
+{
+  "timestampUtc": "2026-12-02T09:41:17.768Z",
+  "browser": "158.0.8127.37",
+  "checks": [
+    "admin monitoring rendered",
+    "two real Radzen charts",
+    "UTC chart axis matches server sample",
+    "single aggregate poll without overlap",
+    "window and interval changes",
+    "polling stopped after navigation",
+    "no GUID in monitoring",
+    "exact 0.5 MiB/s save = 524288 B/s",
+    "icon save accessible name",
+    "mobile navigation collapses without horizontal overflow",
+    "byte suffix rendered"
+  ],
+  "pollCount": 7,
+  "maxConcurrentPolls": 1,
+  "pageErrors": [],
+  "screenshots": [
+    "transfers-desktop.png",
+    "settings-desktop.png",
+    "settings-mobile.png"
+  ]
+}
