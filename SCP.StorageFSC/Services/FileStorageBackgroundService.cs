@@ -23,6 +23,7 @@ namespace scp.filestorage.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
+            await _queue.RestoreActiveAsync(stoppingToken);
             await ResumeCompletingMultipartUploadsAsync(stoppingToken);
             await QueueDatabaseConsistencyCheckAsync(stoppingToken);
 

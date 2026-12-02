@@ -374,17 +374,30 @@ namespace SCP.StorageFSC.Data.Repositories
 
         public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
-            const string sql = "DELETE FROM tenants WHERE id = @Id;";
-
             try
             {
                 using var connection = _connectionFactory.CreateConnection();
-
-                var affected = await connection.ExecuteAsync(new CommandDefinition(
-                    sql,
-                    new { Id = id },
+                if (connection.State != ConnectionState.Open) connection.Open();
+                using var transaction = connection.BeginTransaction();
+                var storedIds = (await connection.QueryAsync<Guid>(new CommandDefinition(
+                    "SELECT DISTINCT stored_file_id FROM tenant_files WHERE tenant_id=@Id;", new { Id = id }, transaction,
+                    cancellationToken: cancellationToken))).AsList();
+                // Delete the links explicitly as well as relying on the production FK cascade.
+                // The surrounding transaction preserves them if any later delete fails.
+                await connection.ExecuteAsync(new CommandDefinition("DELETE FROM tenant_files WHERE tenant_id=@Id;", new { Id = id }, transaction,
                     cancellationToken: cancellationToken));
-
+                var affected = await connection.ExecuteAsync(new CommandDefinition(
+                    "DELETE FROM tenants WHERE id=@Id;",
+                    new { Id = id },
+                    transaction,
+                    cancellationToken: cancellationToken));
+                foreach (var storedId in storedIds)
+                    await connection.ExecuteAsync(new CommandDefinition("""
+                        UPDATE stored_files SET reference_count=(SELECT COUNT(*) FROM tenant_files WHERE stored_file_id=@Id AND is_active=1),
+                            updated_utc=@NowUtc,row_version=@Version WHERE id=@Id;
+                        """, new { Id = storedId, NowUtc = DateTime.UtcNow, Version = Guid.NewGuid() }, transaction, cancellationToken: cancellationToken));
+                cancellationToken.ThrowIfCancellationRequested();
+                transaction.Commit();
                 return affected > 0;
             }
             catch (OperationCanceledException)

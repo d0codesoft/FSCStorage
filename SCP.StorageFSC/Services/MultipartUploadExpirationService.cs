@@ -27,7 +27,8 @@ public sealed class MultipartUploadExpirationService(
             var session = await sessions.GetByUploadIdAsync(candidate.UploadId, cancellationToken);
             if (session is null)
                 continue;
-            var pending = session.Status is MultipartUploadStatus.Created or MultipartUploadStatus.Uploading or MultipartUploadStatus.Completing;
+            var pending = session.Status is MultipartUploadStatus.Created or MultipartUploadStatus.Uploading or MultipartUploadStatus.Completing ||
+                session.Status == MultipartUploadStatus.Failed && session.ErrorCode == "complete.retryable_storage_failed";
             if (pending && GetExpirationUtc(session) > nowUtc)
                 continue;
 

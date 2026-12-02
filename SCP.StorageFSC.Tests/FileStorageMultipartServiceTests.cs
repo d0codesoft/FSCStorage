@@ -17,6 +17,8 @@ using SCP.StorageFSC;
 using SCP.StorageFSC.Services;
 using System.Security.Cryptography;
 using System.Text;
+using scp.filestorage.Common;
+using SCP.StorageFSC.Data.Dto;
 
 namespace SCP.StorageFSC.Tests;
 
@@ -30,6 +32,8 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
     private readonly Guid _tenantId = Guid.NewGuid();
 
     private readonly TestCurrentTenantAccessor _currentTenant = new();
+    private readonly List<FileTransferLimiter> _limiters = [];
+    private bool _failNextMultipartCommit;
 
     public FileStorageMultipartServiceTests()
     {
@@ -95,6 +99,31 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UploadPartAsync_TrustedHttpArtifact_MovesWithoutReadingStagedInputAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var service = CreateService();
+        var init = await InitAsync(service, cancellationToken: ct);
+        using var source = new MemoryStream("he"u8.ToArray());
+        await using var staged = await StagedFile.CreateAsync(source, Path.Combine(_rootPath, "http-staging"), 2, 2, ct);
+        await using var input = new FileStream(staged.TemporaryPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+        var result = await service.UploadPartAsync(new()
+        {
+            UploadId = init.UploadId, PartNumber = 1, ContentLength = 2, Content = input,
+            TrustedStagedFile = staged, IsHttpTransferControlled = true
+        }, ct);
+
+        Assert.Equal(0, input.Position);
+        Assert.False(File.Exists(staged.TemporaryPath));
+        Assert.Equal(staged.Sha256, result.ChecksumSha256);
+        Assert.Equal("he", await File.ReadAllTextAsync(Assert.Single(_parts.Items).StorageKey, ct));
+        Assert.Empty(Directory.GetFiles(_rootPath, "*.stage", SearchOption.AllDirectories));
+        Assert.Equal(0, Assert.Single(_limiters).GetSnapshot().Upload.Admitted);
+    }
+
+    [Fact]
     public async Task CompleteAsync_WhenAllPartsUploaded_QueuesBackgroundMerge()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -145,7 +174,7 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         var session = Assert.Single(_sessions.Items);
         Assert.Equal(MultipartUploadStatus.Completed, session.Status);
         Assert.Equal(Sha256(content), session.FinalChecksumSha256);
-        Assert.All(_parts.Items, part => Assert.Equal(MultipartUploadPartStatus.Verified, part.Status));
+        Assert.Empty(_parts.Items);
 
         var status = await sut.GetStatusAsync(init.UploadId, cancellationToken);
         Assert.NotNull(status);
@@ -268,11 +297,64 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         }
         await sut.CompleteAsync(new() { UploadId = init.UploadId }, ct);
 
-        await CreateProcessor().MergePartsAsync(init.UploadId, ct);
+        await Assert.ThrowsAsync<InvalidDataException>(() => CreateProcessor().MergePartsAsync(init.UploadId, ct));
 
         Assert.Equal(MultipartUploadStatus.Failed, Assert.Single(_sessions.Items).Status);
         Assert.False(Directory.Exists(Path.Combine(_rootPath, "data")));
         Assert.Empty(Directory.GetFiles(Path.Combine(_rootPath, "temp"), "*.merged", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task MultipartBackgroundProcessor_RejectsPartLengthTamperingAndRethrows()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var service = CreateService();
+        var init = await InitAsync(service, cancellationToken: ct);
+        await UploadPartAsync(service, init.UploadId, 1, "he", ct);
+        await UploadPartAsync(service, init.UploadId, 2, "ll", ct);
+        await UploadPartAsync(service, init.UploadId, 3, "o", ct);
+        await service.CompleteAsync(new() { UploadId = init.UploadId }, ct);
+        await File.WriteAllTextAsync(_parts.Items[0].StorageKey, "longer", ct);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => CreateProcessor().MergePartsAsync(init.UploadId, ct));
+
+        Assert.Equal(MultipartUploadStatus.Failed, Assert.Single(_sessions.Items).Status);
+        Assert.Empty(_storedFiles.Items);
+        Assert.False(Directory.Exists(Path.Combine(_rootPath, "data")));
+        Assert.Empty(Directory.GetFiles(Path.Combine(_rootPath, "temp"), "*.stage", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task MultipartBackgroundProcessor_TransientCommitFailure_CanRetryWithoutNetworkAccounting()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var service = CreateService();
+        var init = await InitAsync(service, cancellationToken: ct);
+        await UploadPartAsync(service, init.UploadId, 1, "he", ct);
+        await UploadPartAsync(service, init.UploadId, 2, "ll", ct);
+        await UploadPartAsync(service, init.UploadId, 3, "o", ct);
+        await service.CompleteAsync(new() { UploadId = init.UploadId }, ct);
+        var before = Assert.Single(_limiters).GetSnapshot();
+        _failNextMultipartCommit = true;
+        await Assert.ThrowsAsync<IOException>(() => CreateProcessor().MergePartsAsync(init.UploadId, ct));
+        var failed = await service.GetStatusAsync(init.UploadId, ct);
+        Assert.True(failed!.CanRetryCompletion);
+        Assert.Equal("complete.retryable_storage_failed", failed.ErrorCode);
+        Assert.Equal(3, _parts.Items.Count);
+        Assert.Empty(Directory.GetFiles(Path.Combine(_rootPath, "temp"), "*.stage", SearchOption.AllDirectories));
+
+        var queued = await service.CompleteAsync(new() { UploadId = init.UploadId }, ct);
+        Assert.Equal(MultipartUploadStatus.Completing, queued.Status);
+        Assert.Equal(2, _queue.Items.Count);
+        await CreateProcessor().MergePartsAsync(init.UploadId, ct);
+
+        var completed = await service.GetStatusAsync(init.UploadId, ct);
+        Assert.Equal(MultipartUploadStatus.Completed, completed!.Status);
+        Assert.False(completed.CanRetryCompletion);
+        Assert.Equal("hello", await File.ReadAllTextAsync(completed.PhysicalPath, ct));
+        Assert.Empty(_parts.Items);
+        Assert.Equal(before.Upload, Assert.Single(_limiters).GetSnapshot().Upload);
+        Assert.Equal(before.Download, Assert.Single(_limiters).GetSnapshot().Download);
     }
 
     [Fact]
@@ -533,7 +615,7 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         var session = Assert.Single(_sessions.Items);
         session.ExpiresAtUtc = DateTime.UtcNow.AddMinutes(-1);
 
-        await CreateProcessor().MergePartsAsync(init.UploadId, ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateProcessor().MergePartsAsync(init.UploadId, ct));
 
         Assert.Equal(MultipartUploadStatus.Expired, session.Status);
         Assert.False(Directory.Exists(Path.Combine(_rootPath, "data")));
@@ -593,6 +675,7 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
 
     public void Dispose()
     {
+        foreach (var limiter in _limiters) limiter.DisposeAsync().AsTask().GetAwaiter().GetResult();
         if (Directory.Exists(_rootPath))
             Directory.Delete(_rootPath, recursive: true);
     }
@@ -619,19 +702,28 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             NullLogger<FileStorageMultipartService>.Instance);
     }
 
-    private static FileTransferLimiter CreateTransferLimiter() =>
-        new(
+    private FileTransferLimiter CreateTransferLimiter()
+    {
+        var limiter = new FileTransferLimiter(
             maxConcurrentUploads: 4,
             maxConcurrentDownloads: 20,
             uploadBytesPerSecond: 50L * 1024 * 1024,
             downloadBytesPerSecond: 100L * 1024 * 1024);
+        _limiters.Add(limiter);
+        return limiter;
+    }
 
     private MultipartUploadBackgroundTaskProcessor CreateProcessor()
     {
         return new MultipartUploadBackgroundTaskProcessor(
             _sessions,
             _parts,
-            new TestFileStorageService(CreateApplicationPaths()),
+            new TestFileStorageService(CreateApplicationPaths(), _storedFiles, () =>
+            {
+                if (!_failNextMultipartCommit) return false;
+                _failNextMultipartCommit = false;
+                return true;
+            }),
             CreateApplicationPaths(),
             NullLogger<MultipartUploadBackgroundTaskProcessor>.Instance);
     }
@@ -868,6 +960,7 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
     private sealed class InMemoryStoredFileRepository : SCP.StorageFSC.Data.Repositories.IStoredFileRepository
     {
         private readonly List<SCP.StorageFSC.Data.Models.StoredFile> _items = [];
+        public IReadOnlyList<SCP.StorageFSC.Data.Models.StoredFile> Items => _items;
 
         public Task<Guid> InsertAsync(SCP.StorageFSC.Data.Models.StoredFile file, CancellationToken cancellationToken = default)
         {
@@ -944,13 +1037,17 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         }
     }
 
-    private sealed class TestFileStorageService : SCP.StorageFSC.InterfacesService.IFileStorageService
+    private sealed class TestFileStorageService : SCP.StorageFSC.InterfacesService.IFileStorageService, IStagedFileStorageService
     {
         private readonly ApplicationPaths _applicationPaths;
+        private readonly InMemoryStoredFileRepository _storedFiles;
+        private readonly Func<bool> _shouldFailCommit;
 
-        public TestFileStorageService(ApplicationPaths applicationPaths)
+        public TestFileStorageService(ApplicationPaths applicationPaths, InMemoryStoredFileRepository storedFiles, Func<bool> shouldFailCommit)
         {
             _applicationPaths = applicationPaths;
+            _storedFiles = storedFiles;
+            _shouldFailCommit = shouldFailCommit;
         }
 
         public Task<SCP.StorageFSC.Data.Dto.SaveFileResult> SaveFileAsync(
@@ -960,34 +1057,50 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             throw new NotSupportedException();
         }
 
-        public async Task<SCP.StorageFSC.Data.Models.StoredFile> StoreTemporaryFileAsync(
+        public Task<SCP.StorageFSC.Data.Models.StoredFile> StoreTemporaryFileAsync(
             string tempFilePath,
             string originalFileName,
             string? contentType,
             CancellationToken cancellationToken = default)
         {
-            var bytes = await File.ReadAllBytesAsync(tempFilePath, cancellationToken);
-            var sha256 = Convert.ToHexString(SHA256.HashData(bytes));
-            var crc32 = Convert.ToHexString(System.IO.Hashing.Crc32.Hash(bytes));
+            throw new NotSupportedException("Multipart completion must consume the verified staged artifact.");
+        }
+
+        async Task<StorageCommitResult> IStagedFileStorageService.CommitMultipartAsync(
+            MultipartUploadSession session, StagedFile staged, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_shouldFailCommit()) throw new IOException("Temporary storage commit failure.");
             var relativePath = scp.filestorage.Common.FileStoragePathBuilder
-                .BuildStorageRelativePath(sha256, originalFileName)
+                .BuildStorageRelativePath(staged.Sha256, session.OriginalFileName)
                 .Replace('\\', '/');
             var finalPath = Path.Combine(_applicationPaths.DataPath, relativePath);
             Directory.CreateDirectory(Path.GetDirectoryName(finalPath)!);
-            File.Move(tempFilePath, finalPath, overwrite: true);
+            File.Move(staged.TemporaryPath, finalPath, overwrite: true);
+            staged.DetachPath();
 
-            return new SCP.StorageFSC.Data.Models.StoredFile
+            var stored = new SCP.StorageFSC.Data.Models.StoredFile
             {
-                Sha256 = sha256,
-                Crc32 = crc32,
-                FileSize = bytes.Length,
+                Sha256 = staged.Sha256,
+                Crc32 = staged.Crc32,
+                FileSize = staged.Size,
                 PhysicalPath = relativePath,
-                OriginalFileName = Path.GetFileName(originalFileName),
-                ContentType = contentType,
+                OriginalFileName = Path.GetFileName(session.OriginalFileName),
+                ContentType = session.ContentType,
                 ReferenceCount = 1,
                 CreatedUtc = DateTime.UtcNow,
                 IsDeleted = false
             };
+            await _storedFiles.InsertAsync(stored, cancellationToken);
+            session.Status = MultipartUploadStatus.Completed;
+            session.StoredFileId = stored.Id;
+            session.FinalChecksumSha256 = stored.Sha256;
+            session.CompletedAtUtc = DateTime.UtcNow;
+            return new(stored, new SCP.StorageFSC.Data.Models.TenantFile
+            {
+                TenantId = session.TenantId, StoredFileId = stored.Id, FileGuid = session.UploadId,
+                FileName = session.OriginalFileName, IsActive = true
+            }, false);
         }
 
         public Task<SCP.StorageFSC.Data.Dto.StoredTenantFileDto?> GetFileInfoAsync(

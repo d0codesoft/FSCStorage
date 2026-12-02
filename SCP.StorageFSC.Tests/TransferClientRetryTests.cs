@@ -117,6 +117,21 @@ public sealed class TransferClientRetryTests
         Assert.Equal(new MultipartUploadCapabilities(7,19,3,128), capabilities);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MultipartStatus_ExposesPublicFileGuidAndExplicitRetryability(bool completed)
+    {
+        var id = Guid.CreateVersion7();
+        using var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
+            System.Text.Json.JsonSerializer.Serialize(new { uploadId = id, status = completed ? 3 : 5,
+                fileGuid = completed ? id : (Guid?)null, canRetryCompletion = !completed })) });
+        using var client = new FscFileStorageClient(new ClientConfig("https://storage.example", "secret", Guid.NewGuid()), handler);
+        var status = await client.GetMultipartStatusAsync(id, TestContext.Current.CancellationToken);
+        Assert.Equal(completed ? id : (Guid?)null, status.FileGuid);
+        Assert.Equal(!completed, status.CanRetryCompletion);
+    }
+
     private static HttpResponseMessage Limit(int? retryAfterSeconds = null)
     {
         var result = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("{\"errorCode\":\"UploadConcurrencyExceeded\",\"message\":\"Transfer limit reached.\"}") };

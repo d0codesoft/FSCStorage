@@ -13,6 +13,7 @@ namespace SCP.StorageFSC.Data.Dto
         public Stream Content { get; set; } = Stream.Null;
         // Set only by the server's admitted HTTP streaming adapter; never bind from a client.
         internal bool IsHttpTransferControlled { get; set; }
+        internal scp.filestorage.Common.StagedFile? TrustedStagedFile { get; set; }
     }
 
     public sealed class StoredTenantFileDto

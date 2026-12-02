@@ -1,91 +1,46 @@
-using Microsoft.Extensions.Options;
 using scp.filestorage.Common;
 using SCP.StorageFSC.Data.Repositories;
 using SCP.StorageFSC.InterfacesService;
 
-namespace SCP.StorageFSC.Services
+namespace SCP.StorageFSC.Services;
+
+public sealed class DeletedTenantCleanupService(IDeletedTenantRepository deletedTenants, IStorageCommitRepository storage,
+    ApplicationPaths paths, ILogger<DeletedTenantCleanupService> logger) : IDeletedTenantCleanupService
 {
-    public sealed class DeletedTenantCleanupService : IDeletedTenantCleanupService
+    public async Task<DeletedTenantCleanupResult> CleanupAsync(CancellationToken cancellationToken = default)
     {
-        private readonly IDeletedTenantRepository _deletedTenantRepository;
-        private readonly IStoredFileRepository _storedFileRepository;
-        private readonly ApplicationPaths _options;
-        private readonly ILogger<DeletedTenantCleanupService> _logger;
-
-        public DeletedTenantCleanupService(
-            IDeletedTenantRepository deletedTenantRepository,
-            IStoredFileRepository storedFileRepository,
-            ApplicationPaths options,
-            ILogger<DeletedTenantCleanupService> logger)
+        var pendingTenants = await deletedTenants.GetPendingCleanupAsync(cancellationToken);
+        if (pendingTenants.Count == 0) return new();
+        var candidates = (await storage.GetAllStoredAsync(cancellationToken)).Where(file => file.ReferenceCount <= 0).ToArray();
+        var deletedFiles = 0;
+        var retryRequired = false;
+        foreach (var candidate in candidates)
         {
-            _deletedTenantRepository = deletedTenantRepository;
-            _storedFileRepository = storedFileRepository;
-            _options = options;
-            _logger = logger;
-        }
-
-        public async Task<DeletedTenantCleanupResult> CleanupAsync(CancellationToken cancellationToken = default)
-        {
-            var pendingTenants = await _deletedTenantRepository.GetPendingCleanupAsync(cancellationToken);
-            if (pendingTenants.Count == 0)
-            {
-                return new DeletedTenantCleanupResult();
-            }
-
-            var orphanFiles = await _storedFileRepository.GetOrphanFilesAsync(cancellationToken);
-            var deletedFileCount = 0;
-
-            foreach (var orphan in orphanFiles)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                if (orphan.IsDeleted || orphan.ReferenceCount > 0)
-                    continue;
-
-                var fullPath = GetFullPhysicalPath(orphan.PhysicalPath);
-                TryDeleteFile(fullPath);
-
-                await _storedFileRepository.MarkDeletedAsync(orphan.Id, DateTime.UtcNow, cancellationToken);
-                await _storedFileRepository.DeleteAsync(orphan.Id, cancellationToken);
-                deletedFileCount++;
-            }
-
-            var completedUtc = DateTime.UtcNow;
-            var cleanedTenantCount = await _deletedTenantRepository.MarkCleanupCompletedAsync(
-                pendingTenants.Select(x => x.Id).ToArray(),
-                completedUtc,
-                cancellationToken);
-
-            _logger.LogInformation(
-                "Deleted tenant cleanup completed. PendingTenantCount={PendingTenantCount}, CleanedTenantCount={CleanedTenantCount}, DeletedFileCount={DeletedFileCount}",
-                pendingTenants.Count,
-                cleanedTenantCount,
-                deletedFileCount);
-
-            return new DeletedTenantCleanupResult
-            {
-                PendingTenantCount = pendingTenants.Count,
-                CleanedTenantCount = cleanedTenantCount,
-                DeletedFileCount = deletedFileCount
-            };
-        }
-
-        private string GetFullPhysicalPath(string relativePath)
-        {
-            return FileStoragePathBuilder.ResolveUnderRoot(_options.DataPath, relativePath);
-        }
-
-        private void TryDeleteFile(string path)
-        {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                if (File.Exists(path))
-                    File.Delete(path);
+                if (await StorageObjectRemoval.TryRemoveAsync(candidate, storage, paths, logger, cancellationToken)) deletedFiles++;
+                // Missing files are already reclaimed; an existing orphan (including a
+                // tombstone from a previous failed delete) must retain the retry markers.
+                var current = await storage.FindBySha256Async(candidate.Sha256, cancellationToken);
+                if (current is not null && current.ReferenceCount <= 0)
+                {
+                    var physicalPath = FileStoragePathBuilder.ResolveUnderRoot(paths.DataPath, current.PhysicalPath);
+                    try { _ = File.GetAttributes(physicalPath); retryRequired = true; }
+                    catch (FileNotFoundException) { }
+                    catch (DirectoryNotFoundException) { }
+                }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
             {
-                _logger.LogWarning(ex, "Failed to delete orphaned physical file at path {Path}", path);
+                retryRequired = true;
+                logger.LogWarning(ex, "Deleted-tenant cleanup must retry an orphaned object. StoredFileId={StoredFileId}", candidate.Id);
             }
         }
+        var cleanedTenants = retryRequired ? 0 : await deletedTenants.MarkCleanupCompletedAsync(
+            pendingTenants.Select(tenant => tenant.Id).ToArray(), DateTime.UtcNow, cancellationToken);
+        logger.LogInformation("Deleted tenant cleanup completed. PendingTenantCount={PendingTenantCount}, CleanedTenantCount={CleanedTenantCount}, DeletedFileCount={DeletedFileCount}, RetryRequired={RetryRequired}",
+            pendingTenants.Count, cleanedTenants, deletedFiles, retryRequired);
+        return new() { PendingTenantCount = pendingTenants.Count, CleanedTenantCount = cleanedTenants, DeletedFileCount = deletedFiles };
     }
 }

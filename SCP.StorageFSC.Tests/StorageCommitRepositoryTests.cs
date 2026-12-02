@@ -1,0 +1,301 @@
+using Dapper;
+using Microsoft.Data.Sqlite;
+using scp.filestorage.Data.Handlers;
+using scp.filestorage.Data.Models;
+using scp.filestorage.Data.Repositories;
+using SCP.StorageFSC.Data;
+using SCP.StorageFSC.Data.Models;
+using SCP.StorageFSC.Data.Repositories;
+using SCP.StorageFSC.Data.Schema;
+using System.Data;
+
+namespace SCP.StorageFSC.Tests;
+
+public sealed class StorageCommitRepositoryTests : IDisposable
+{
+    private readonly string _path = Path.Combine(Path.GetTempPath(), $"fsc-storage-commit-{Guid.NewGuid():N}.db");
+
+    [Fact]
+    public async Task Commit_ExternalKeySameContentPreservesOneReferenceAndStableFileGuid()
+    {
+        var tenant = await InitializeAsync();
+        var repository = Repository();
+        var first = await repository.CommitAsync(Candidate(), Link(tenant, "document"), null, TestContext.Current.CancellationToken);
+        var second = await repository.CommitAsync(Candidate(), Link(tenant, "document"), null, TestContext.Current.CancellationToken);
+        Assert.True(second.Deduplicated);
+        Assert.Equal(first.TenantFile!.FileGuid, second.TenantFile!.FileGuid);
+        Assert.Equal(first.StoredFile.Id, second.StoredFile.Id);
+        Assert.Equal(1, second.StoredFile.ReferenceCount);
+        using var connection = Open();
+        Assert.Equal(1, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM tenant_files WHERE is_active=1;"));
+    }
+
+    [Fact]
+    public async Task Commit_ExternalKeyReplacementMovesReferenceInOneTransaction()
+    {
+        var tenant = await InitializeAsync();
+        var repository = Repository();
+        var first = await repository.CommitAsync(Candidate(), Link(tenant, "document"), null, TestContext.Current.CancellationToken);
+        var second = await repository.CommitAsync(Candidate('B'), Link(tenant, "document"), null, TestContext.Current.CancellationToken);
+        Assert.Equal(first.TenantFile!.FileGuid, second.TenantFile!.FileGuid);
+        Assert.Equal(0, (await repository.FindBySha256Async(first.StoredFile.Sha256, TestContext.Current.CancellationToken))!.ReferenceCount);
+        Assert.Equal(1, second.StoredFile.ReferenceCount);
+    }
+
+    [Fact]
+    public async Task Commit_ConcurrentIdenticalContentCreatesOneStoredObjectAndAllReferences()
+    {
+        var tenant = await InitializeAsync();
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() => Repository().CommitAsync(
+            Candidate(), Link(tenant), null, TestContext.Current.CancellationToken))));
+        Assert.Single(results.Select(result => result.StoredFile.Id).Distinct());
+        Assert.Equal(6, (await Repository().FindBySha256Async(new string('A', 64), TestContext.Current.CancellationToken))!.ReferenceCount);
+        Assert.Single(await Repository().GetAllStoredAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Commit_ConcurrentSameExternalKeyCreatesOneLogicalFile()
+    {
+        var tenant = await InitializeAsync();
+        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => Repository().CommitAsync(
+            Candidate(), Link(tenant, "same-document"), null, TestContext.Current.CancellationToken))));
+        Assert.Single(results.Select(result => result.TenantFile!.FileGuid).Distinct());
+        Assert.Equal(1, (await Repository().FindBySha256Async(new string('A', 64), TestContext.Current.CancellationToken))!.ReferenceCount);
+    }
+
+    [Fact]
+    public async Task Commit_DatabaseFailureRollsBackStoredObjectAndTenantLink()
+    {
+        var tenant = await InitializeAsync();
+        using (var connection = Open())
+            await connection.ExecuteAsync("CREATE TRIGGER reject_link BEFORE INSERT ON tenant_files BEGIN SELECT RAISE(ABORT,'injected failure'); END;");
+        await Assert.ThrowsAsync<RepositoryException>(() => Repository().CommitAsync(Candidate(), Link(tenant), null, TestContext.Current.CancellationToken));
+        Assert.Empty(await Repository().GetAllStoredAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("crc")]
+    [InlineData("size")]
+    [InlineData("path")]
+    public async Task Commit_ExistingFingerprintOrPhysicalPathMismatchRejects(string mismatch)
+    {
+        var tenant = await InitializeAsync();
+        var repository = Repository();
+        await repository.CommitAsync(Candidate(), Link(tenant), null, TestContext.Current.CancellationToken);
+        var candidate = Candidate();
+        if (mismatch == "crc") candidate.Crc32 = "FFFFFFFF";
+        if (mismatch == "size") candidate.FileSize++;
+        if (mismatch == "path") candidate.PhysicalPath = "other.bin";
+        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.CommitAsync(candidate, Link(tenant), null, TestContext.Current.CancellationToken));
+        Assert.Equal(1, (await repository.FindBySha256Async(candidate.Sha256, TestContext.Current.CancellationToken))!.ReferenceCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Commit_MissingOrInactiveTenantCannotAcquireContentReference(bool inactive)
+    {
+        var tenant = await InitializeAsync();
+        using (var connection = Open())
+            await connection.ExecuteAsync(inactive ? "UPDATE tenants SET is_active=0 WHERE id=@Id;" : "DELETE FROM tenants WHERE id=@Id;", new { Id = tenant });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Repository().CommitAsync(Candidate(), Link(tenant), null, TestContext.Current.CancellationToken));
+        Assert.Empty(await Repository().GetAllStoredAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task DeleteAndOrphanMark_RetainsTombstoneForInactiveForeignKeyAndCanReuseSameStoredId()
+    {
+        var tenant = await InitializeAsync();
+        var repository = Repository();
+        var first = await repository.CommitAsync(Candidate(), Link(tenant), null, TestContext.Current.CancellationToken);
+        Assert.Null(await repository.MarkOrphanDeletedAsync(first.StoredFile.Id, TestContext.Current.CancellationToken));
+        var deleted = await repository.DeleteTenantFileAsync(tenant, first.TenantFile!.FileGuid, TestContext.Current.CancellationToken);
+        Assert.NotNull(deleted);
+        Assert.Equal(0, deleted.ReferenceCount);
+        Assert.Null(await repository.DeleteTenantFileAsync(tenant, first.TenantFile.FileGuid, TestContext.Current.CancellationToken));
+        var orphan = await repository.MarkOrphanDeletedAsync(first.StoredFile.Id, TestContext.Current.CancellationToken);
+        Assert.True(orphan!.IsDeleted);
+        Assert.Single(await repository.GetAllStoredAsync(TestContext.Current.CancellationToken));
+        var replacement = await repository.CommitAsync(Candidate(), Link(tenant), null, TestContext.Current.CancellationToken);
+        Assert.Equal(first.StoredFile.Id, replacement.StoredFile.Id);
+        Assert.False(replacement.StoredFile.IsDeleted);
+        Assert.Equal(1, replacement.StoredFile.ReferenceCount);
+    }
+
+    [Fact]
+    public async Task MarkOrphan_UsesActualLinksEvenWhenPersistedCountIsWrong()
+    {
+        var tenant = await InitializeAsync();
+        var result = await Repository().CommitAsync(Candidate(), Link(tenant), null, TestContext.Current.CancellationToken);
+        using (var connection = Open())
+            await connection.ExecuteAsync("UPDATE stored_files SET reference_count=0 WHERE id=@Id;", new { result.StoredFile.Id });
+        Assert.Null(await Repository().MarkOrphanDeletedAsync(result.StoredFile.Id, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Commit_MultipartCompletionAtomicallyCreatesTenantLinkAndIsIdempotent()
+    {
+        var tenant = await InitializeAsync();
+        var uploadId = await SessionAsync(tenant, MultipartUploadStatus.Completing);
+        var repository = Repository();
+        var link = Link(tenant); link.FileGuid = uploadId;
+        var first = await repository.CommitAsync(Candidate(), link, uploadId, TestContext.Current.CancellationToken);
+        var retry = Link(tenant); retry.FileGuid = uploadId;
+        var second = await repository.CommitAsync(Candidate(), retry, uploadId, TestContext.Current.CancellationToken);
+        Assert.Equal(first.TenantFile!.Id, second.TenantFile!.Id);
+        Assert.Equal(1, second.StoredFile.ReferenceCount);
+        var session = await new MultipartUploadSessionRepository(new Factory(_path)).GetByUploadIdAsync(uploadId, TestContext.Current.CancellationToken);
+        Assert.Equal(MultipartUploadStatus.Completed, session!.Status);
+        Assert.Equal(first.StoredFile.Id, session.StoredFileId);
+        Assert.Equal(first.StoredFile.Sha256, session.FinalChecksumSha256);
+        await repository.DeleteTenantFileAsync(tenant, uploadId, TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.CommitAsync(Candidate(), retry, uploadId, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Commit_MultipartWrongOwnerRollsBackAllChanges()
+    {
+        var tenant = await InitializeAsync();
+        var owner = await TenantAsync();
+        var uploadId = await SessionAsync(owner, MultipartUploadStatus.Completing);
+        var link = Link(tenant); link.FileGuid = uploadId;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Repository().CommitAsync(Candidate(), link, uploadId, TestContext.Current.CancellationToken));
+        Assert.Empty(await Repository().GetAllStoredAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Commit_MultipartSessionWriteFailureRollsBackContentAndLink()
+    {
+        var tenant = await InitializeAsync();
+        var uploadId = await SessionAsync(tenant, MultipartUploadStatus.Completing);
+        using (var connection = Open())
+            await connection.ExecuteAsync("CREATE TRIGGER reject_completion BEFORE UPDATE ON multipart_upload_sessions WHEN NEW.status=3 BEGIN SELECT RAISE(ABORT,'injected failure'); END;");
+        var link = Link(tenant); link.FileGuid = uploadId;
+        await Assert.ThrowsAsync<RepositoryException>(() => Repository().CommitAsync(Candidate(), link, uploadId, TestContext.Current.CancellationToken));
+        Assert.Empty(await Repository().GetAllStoredAsync(TestContext.Current.CancellationToken));
+        using var verification = Open();
+        Assert.Equal(0, await verification.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM tenant_files;"));
+        Assert.Equal(2, await verification.ExecuteScalarAsync<int>("SELECT status FROM multipart_upload_sessions WHERE upload_id=@UploadId;", new { UploadId = uploadId }));
+    }
+
+    [Fact]
+    public async Task DeleteTenantFile_ReferenceWriteFailurePreservesActiveLink()
+    {
+        var tenant = await InitializeAsync();
+        var result = await Repository().CommitAsync(Candidate(), Link(tenant), null, TestContext.Current.CancellationToken);
+        using (var connection = Open())
+            await connection.ExecuteAsync("CREATE TRIGGER reject_reference BEFORE UPDATE ON stored_files WHEN NEW.reference_count=0 BEGIN SELECT RAISE(ABORT,'injected failure'); END;");
+        await Assert.ThrowsAsync<RepositoryException>(() => Repository().DeleteTenantFileAsync(tenant, result.TenantFile!.FileGuid, TestContext.Current.CancellationToken));
+        using var verification = Open();
+        Assert.Equal(1, await verification.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM tenant_files WHERE is_active=1;"));
+        Assert.Equal(1, (await Repository().FindBySha256Async(result.StoredFile.Sha256, TestContext.Current.CancellationToken))!.ReferenceCount);
+    }
+
+    [Fact]
+    public async Task TenantDeletion_RecountsActualReferencesAtomicallyAndRollsBackOnFailure()
+    {
+        var tenant = await InitializeAsync();
+        var other = await TenantAsync();
+        await Repository().CommitAsync(Candidate(), Link(tenant), null, TestContext.Current.CancellationToken);
+        await Repository().CommitAsync(Candidate(), Link(other), null, TestContext.Current.CancellationToken);
+        using (var connection = Open())
+            await connection.ExecuteAsync("CREATE TRIGGER reject_tenant_delete BEFORE DELETE ON tenants BEGIN SELECT RAISE(ABORT,'injected failure'); END;");
+        var tenants = new TenantRepository(new Factory(_path));
+        await Assert.ThrowsAsync<RepositoryException>(() => tenants.DeleteAsync(tenant, TestContext.Current.CancellationToken));
+        Assert.Equal(2, (await Repository().FindBySha256Async(new string('A', 64), TestContext.Current.CancellationToken))!.ReferenceCount);
+        using (var connection = Open()) await connection.ExecuteAsync("DROP TRIGGER reject_tenant_delete;");
+        Assert.True(await tenants.DeleteAsync(tenant, TestContext.Current.CancellationToken));
+        Assert.Equal(1, (await Repository().FindBySha256Async(new string('A', 64), TestContext.Current.CancellationToken))!.ReferenceCount);
+    }
+
+    [Fact]
+    public async Task Migration_BackfillsCompletedMultipartLinksAndRepairsReferenceCountsWithoutChangingContentMetadata()
+    {
+        var tenant = await InitializeAsync();
+        var candidate = Candidate(); candidate.ReferenceCount = 9;
+        await new StoredFileRepository(new Factory(_path)).InsertAsync(candidate, TestContext.Current.CancellationToken);
+        var uploadId = await SessionAsync(tenant, MultipartUploadStatus.Completed, candidate.Id);
+        using (var connection = Open()) Assert.True(await new DbSchemaV10().ApplyAsync(connection, null, null, TestContext.Current.CancellationToken));
+        var stored = await Repository().FindBySha256Async(candidate.Sha256, TestContext.Current.CancellationToken);
+        Assert.Equal(candidate.Id, stored!.Id);
+        Assert.Equal(candidate.PhysicalPath, stored.PhysicalPath);
+        Assert.Equal(1, stored.ReferenceCount);
+        var link = await new TenantFileRepository(new Factory(_path)).GetByTenantAndFileGuidAsync(tenant, uploadId, TestContext.Current.CancellationToken);
+        Assert.Equal(candidate.Id, link!.StoredFileId);
+        using (var connection = Open()) Assert.True(await new DbSchemaV10().ApplyAsync(connection, null, null, TestContext.Current.CancellationToken));
+        Assert.Equal(1, (await Repository().FindBySha256Async(candidate.Sha256, TestContext.Current.CancellationToken))!.ReferenceCount);
+    }
+
+    [Fact]
+    public async Task Migration_CrossTenantFileGuidCollisionFailsWithoutCreatingLinks()
+    {
+        var tenant = await InitializeAsync();
+        var other = await TenantAsync();
+        var uploadId = await SessionAsync(tenant, MultipartUploadStatus.Completed);
+        var wrongLink = Link(other); wrongLink.FileGuid = uploadId;
+        var stored = await Repository().CommitAsync(Candidate(), wrongLink, null, TestContext.Current.CancellationToken);
+        using var connection = Open();
+        await connection.ExecuteAsync("UPDATE multipart_upload_sessions SET stored_file_id=@Id WHERE upload_id=@UploadId;", new { stored.StoredFile.Id, UploadId = uploadId });
+        Assert.False(await new DbSchemaV10().ApplyAsync(connection, null, null, TestContext.Current.CancellationToken));
+        Assert.Equal(1, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM tenant_files;"));
+    }
+
+    [Fact]
+    public async Task Migration_PreservesIntentionalDeletionOfCompletedMultipartLink()
+    {
+        var tenant = await InitializeAsync();
+        var uploadId = await SessionAsync(tenant, MultipartUploadStatus.Completing);
+        var link = Link(tenant); link.FileGuid = uploadId;
+        var committed = await Repository().CommitAsync(Candidate(), link, uploadId, TestContext.Current.CancellationToken);
+        await Repository().DeleteTenantFileAsync(tenant, uploadId, TestContext.Current.CancellationToken);
+        using var connection = Open();
+        Assert.True(await new DbSchemaV10().ApplyAsync(connection, null, null, TestContext.Current.CancellationToken));
+        Assert.Equal(0, await connection.ExecuteScalarAsync<int>("SELECT is_active FROM tenant_files WHERE file_guid=@UploadId;", new { UploadId = uploadId }));
+        Assert.Equal(0, (await Repository().FindBySha256Async(committed.StoredFile.Sha256, TestContext.Current.CancellationToken))!.ReferenceCount);
+    }
+
+    private async Task<Guid> InitializeAsync()
+    {
+        DapperTypeHandlers.Register();
+        using var connection = Open();
+        Assert.True(await new DbSchemaV1().ApplyAsync(connection, null, null, TestContext.Current.CancellationToken));
+        return await TenantAsync();
+    }
+    private async Task<Guid> TenantAsync()
+    {
+        var tenant = new Tenant { UserId = Guid.CreateVersion7(), ExternalTenantId = Guid.CreateVersion7(), Name = "Tenant", IsActive = true };
+        await new TenantRepository(new Factory(_path)).InsertAsync(tenant, TestContext.Current.CancellationToken);
+        return tenant.Id;
+    }
+    private async Task<Guid> SessionAsync(Guid tenant, MultipartUploadStatus status, Guid? storedId = null)
+    {
+        var session = new MultipartUploadSession
+        {
+            UploadId = Guid.CreateVersion7(), TenantId = tenant, OriginalFileName = "file.bin", NormalizedFileName = "file.bin", Extension = ".bin",
+            TotalFileSize = 5, PartSize = 5, TotalParts = 1, Status = status, StorageProvider = "Disk", TempStoragePrefix = "unused", StoredFileId = storedId,
+            FinalChecksumSha256 = storedId.HasValue ? new string('A', 64) : null
+        };
+        await new MultipartUploadSessionRepository(new Factory(_path)).InsertAsync(session, TestContext.Current.CancellationToken);
+        return session.UploadId;
+    }
+    private static StoredFile Candidate(char hash = 'A') => new()
+    {
+        Sha256 = new string(hash, 64), Crc32 = "A1B2C3D4", FileSize = 5, PhysicalPath = $"{hash}{hash}/{hash}{hash}/{new string(hash, 64)}.bin",
+        OriginalFileName = "file.bin", ContentType = "application/octet-stream", ReferenceCount = 99
+    };
+    private static TenantFile Link(Guid tenant, string? externalKey = null) => new()
+    {
+        TenantId = tenant, FileGuid = Guid.CreateVersion7(), FileName = "file.bin", ExternalKey = externalKey, IsActive = true
+    };
+    private StorageCommitRepository Repository() => new(new Factory(_path));
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection($"Data Source={_path};Pooling=False;Foreign Keys=True;Default Timeout=30");
+        connection.Open(); return connection;
+    }
+    public void Dispose() => File.Delete(_path);
+    private sealed class Factory(string path) : IDbConnectionFactory
+    {
+        public IDbConnection CreateConnection() => new SqliteConnection($"Data Source={path};Pooling=False;Foreign Keys=True;Default Timeout=30");
+    }
+}

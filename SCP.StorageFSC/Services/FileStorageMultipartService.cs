@@ -5,7 +5,6 @@ using scp.filestorage.Data.Repositories;
 using scp.filestorage.InterfacesService;
 using SCP.StorageFSC;
 using SCP.StorageFSC.Services;
-using System.Security.Cryptography;
 using SCP.StorageFSC.InterfacesService;
 using SCP.StorageFSC.SecurityPermission;
 
@@ -150,143 +149,100 @@ namespace scp.filestorage.Services
             UploadMultipartPartRequestDto request,
             CancellationToken cancellationToken = default)
         {
-            if (request.Content is null || request.Content == Stream.Null)
+            if (request.TrustedStagedFile is null && (request.Content is null || request.Content == Stream.Null))
                 throw new ArgumentException("Content is required.", nameof(request.Content));
-
-            if (request.ContentLength <= 0)
-                throw new ArgumentException("ContentLength must be greater than 0.", nameof(request.ContentLength));
-
+            if (request.ContentLength <= 0) throw new ArgumentException("ContentLength must be positive.", nameof(request.ContentLength));
             _authorizationService.DemandPermission(TenantPermission.Write);
             using var sessionLock = await MultipartUploadSynchronization.AcquireAsync(request.UploadId, cancellationToken);
             var session = await _sessionRepository.GetByUploadIdAsync(request.UploadId, cancellationToken)
-                          ?? throw new FileNotFoundException($"Multipart session not found for UploadId={request.UploadId}");
-
+                ?? throw new FileNotFoundException("Multipart session was not found.");
             await _authorizationService.DemandAdminOrSameTenantAsync(session.TenantId, cancellationToken);
             EnsureSessionCanAcceptParts(session);
-
-            if (request.PartNumber < 1 || request.PartNumber > session.TotalParts)
-                throw new ArgumentOutOfRangeException(nameof(request.PartNumber));
-
-            var expectedPartSize = GetExpectedPartSize(session, request.PartNumber);
-            if (request.ContentLength != expectedPartSize)
-            {
-                throw new InvalidOperationException(
-                    $"Invalid part size for part {request.PartNumber}. Expected {expectedPartSize}, actual {request.ContentLength}.");
-            }
-
-            var existingPart = await _partRepository.GetBySessionAndPartNumberAsync(
-                session.Id,
-                request.PartNumber,
-                cancellationToken);
-
-            var uploadDir = GetUploadDirectory(session);
-            Directory.CreateDirectory(uploadDir);
-
-            var storageKey = BuildPartStorageKey(session, request.PartNumber);
-            var partPath = GetFullPathFromStorageKey(storageKey);
-            var offset = (long)(request.PartNumber - 1) * session.PartSize;
-
-            var uploadedAtUtc = DateTime.UtcNow;
+            if (request.PartNumber < 1 || request.PartNumber > session.TotalParts) throw new ArgumentOutOfRangeException(nameof(request.PartNumber));
+            var expectedSize = GetExpectedPartSize(session, request.PartNumber);
+            if (request.ContentLength != expectedSize) throw new InvalidOperationException("The declared part size does not match this session.");
+            var existing = await _partRepository.GetBySessionAndPartNumberAsync(session.Id, request.PartNumber, cancellationToken);
+            var uploadDirectory = GetUploadDirectory(session);
+            Directory.CreateDirectory(uploadDirectory);
             await using var slot = request.IsHttpTransferControlled ? null : await _transferLimiter.AcquireUploadSlotAsync(cancellationToken);
-            var controlledInput = request.IsHttpTransferControlled ? request.Content : new TransferRequestBodyStream(request.Content, _transferLimiter);
-            var stagingPath = partPath + $".{Guid.NewGuid():N}.tmp";
-            string checksum;
+            StagedFile? ownedStage = null;
+            string? publishedPath = null;
+            var registered = false;
             try
             {
-                await using (var output = new FileStream(
-                    stagingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                    bufferSize: 128 * 1024, useAsync: true))
+                var staged = request.TrustedStagedFile;
+                if (staged is null)
                 {
-                    using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                    var buffer = new byte[128 * 1024];
-                    long written = 0;
-                    while (true)
+                    var input = request.IsHttpTransferControlled ? request.Content : new TransferRequestBodyStream(request.Content, _transferLimiter);
+                    try
                     {
-                        // Read at most one byte beyond the boundary, then reject before writing it.
-                        var readSize = (int)Math.Min(buffer.Length, expectedPartSize - written >= buffer.Length ? buffer.Length : expectedPartSize - written + 1);
-                        var read = await controlledInput.ReadAsync(buffer.AsMemory(0, readSize), cancellationToken);
-                        if (read == 0)
-                            break;
-                        if (read > expectedPartSize - written)
-                            throw new InvalidOperationException("Part stream exceeds its declared length.");
-
-                        await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                        sha256.AppendData(buffer, 0, read);
-                        written += read;
+                        ownedStage = staged = await StagedFile.CreateAsync(input, Path.Combine(_applicationPaths.TempPath, "staging"),
+                            expectedSize, expectedSize, cancellationToken);
                     }
-                    if (written != expectedPartSize)
-                        throw new InvalidOperationException("Part stream length does not match its declared length.");
-                    checksum = Convert.ToHexString(sha256.GetHashAndReset());
+                    catch (InvalidDataException ex) { throw new InvalidOperationException("The actual part length is invalid.", ex); }
                 }
-
+                if (staged.Size != expectedSize) throw new InvalidOperationException("The actual part length is invalid.");
                 if (!string.IsNullOrWhiteSpace(request.PartChecksumSha256) &&
-                    !string.Equals(checksum, request.PartChecksumSha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException($"Checksum mismatch for part {request.PartNumber}.");
-
-                File.Move(stagingPath, partPath, overwrite: true);
+                    !staged.Sha256.Equals(request.PartChecksumSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The part checksum does not match.");
+                var nowUtc = DateTime.UtcNow;
+                // A new immutable physical version protects the previous valid part when a
+                // database write fails. Stable identity remains (UploadId, PartNumber).
+                publishedPath = FileStoragePathBuilder.ResolveUnderRoot(uploadDirectory,
+                    $"part-{request.PartNumber:D8}-{Guid.CreateVersion7():N}.bin");
+                File.Move(staged.TemporaryPath, publishedPath);
+                staged.DetachPath();
+                var part = new MultipartUploadPart
+                {
+                    Id = existing?.Id ?? Guid.CreateVersion7(), CreatedUtc = existing?.CreatedUtc ?? nowUtc,
+                    MultipartUploadSessionId = session.Id, PartNumber = request.PartNumber,
+                    OffsetBytes = (long)(request.PartNumber - 1) * session.PartSize, SizeInBytes = staged.Size,
+                    StorageKey = publishedPath.Replace('\\', '/'), ChecksumSha256 = staged.Sha256, ProviderPartETag = staged.Sha256,
+                    Status = MultipartUploadPartStatus.Uploaded, UploadedAtUtc = nowUtc, RetryCount = existing?.RetryCount ?? 0
+                };
+                if (existing is null) await _partRepository.InsertAsync(part, cancellationToken);
+                else await _partRepository.UpdateAsync(part, cancellationToken);
+                registered = true;
+                if (existing is not null && !existing.StorageKey.Equals(part.StorageKey, StringComparison.Ordinal))
+                    TryDelete(FileStoragePathBuilder.ResolveUnderRoot(uploadDirectory, existing.StorageKey, allowRooted: true));
+                if (session.Status == MultipartUploadStatus.Created)
+                    await _sessionRepository.UpdateStatusAsync(session.Id, MultipartUploadStatus.Uploading, cancellationToken: cancellationToken);
+                else await _sessionRepository.TouchUpdatedAsync(session.Id, nowUtc, cancellationToken);
+                _logger.LogInformation("Multipart part committed. PayloadBytes={PayloadBytes}", part.SizeInBytes);
+                return new UploadMultipartPartResultDto
+                {
+                    UploadId = session.UploadId, PartNumber = part.PartNumber, OffsetBytes = part.OffsetBytes,
+                    SizeInBytes = part.SizeInBytes, StorageKey = part.StorageKey, ChecksumSha256 = part.ChecksumSha256,
+                    Status = part.Status, UploadedAtUtc = part.UploadedAtUtc
+                };
+            }
+            catch (OperationCanceledException)
+            {
+                if (slot is TransferLease lease) lease.SetOutcome(TransferOutcome.Cancelled);
+                throw;
+            }
+            catch
+            {
+                if (slot is TransferLease lease) lease.SetOutcome(TransferOutcome.Failed);
+                throw;
             }
             finally
             {
-                TryDelete(stagingPath);
+                if (ownedStage is not null) await ownedStage.DisposeAsync();
+                if (!registered && publishedPath is not null)
+                {
+                    try
+                    {
+                        // Cancellation/IO failure can be ambiguous after an autocommitted
+                        // statement. Never remove a path the database might reference.
+                        var persisted = await _partRepository.GetBySessionAndPartNumberAsync(session.Id, request.PartNumber, CancellationToken.None);
+                        if (persisted is null || !Path.GetFullPath(persisted.StorageKey).Equals(Path.GetFullPath(publishedPath),
+                            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                            TryDelete(publishedPath);
+                    }
+                    catch (Exception ex) { _logger.LogWarning(ex, "Part publication state is uncertain; startup recovery will reconcile the retained temporary file."); }
+                }
             }
-
-            var part = existingPart ?? new MultipartUploadPart
-            {
-                CreatedUtc = uploadedAtUtc,
-                MultipartUploadSessionId = session.Id,
-                PartNumber = request.PartNumber
-            };
-
-            part.OffsetBytes = offset;
-            part.SizeInBytes = request.ContentLength;
-            part.StorageKey = storageKey.Replace('\\', '/');
-            part.ChecksumSha256 = checksum;
-            part.ProviderPartETag = checksum;
-            part.Status = MultipartUploadPartStatus.Uploaded;
-            part.UploadedAtUtc = uploadedAtUtc;
-            part.ErrorMessage = null;
-            part.LastFailedAtUtc = null;
-
-            if (existingPart is null)
-            {
-                part.RetryCount = 0;
-                _ = await _partRepository.InsertAsync(part, cancellationToken);
-            }
-            else
-            {
-                part.RetryCount = existingPart.RetryCount;
-                await _partRepository.UpdateAsync(part, cancellationToken);
-            }
-
-            if (session.Status == MultipartUploadStatus.Created)
-            {
-                await _sessionRepository.UpdateStatusAsync(
-                    session.Id,
-                    MultipartUploadStatus.Uploading,
-                    cancellationToken: cancellationToken);
-            }
-            else
-            {
-                await _sessionRepository.TouchUpdatedAsync(session.Id, uploadedAtUtc, cancellationToken);
-            }
-
-            _logger.LogInformation(
-                "Multipart part uploaded. UploadId={UploadId}, PartNumber={PartNumber}, Size={Size}",
-                session.UploadId,
-                part.PartNumber,
-                part.SizeInBytes);
-
-            return new UploadMultipartPartResultDto
-            {
-                UploadId = session.UploadId,
-                PartNumber = part.PartNumber,
-                OffsetBytes = part.OffsetBytes,
-                SizeInBytes = part.SizeInBytes,
-                StorageKey = part.StorageKey,
-                ChecksumSha256 = part.ChecksumSha256,
-                Status = part.Status,
-                UploadedAtUtc = part.UploadedAtUtc
-            };
         }
 
         public async Task<MultipartUploadStatusDto?> GetStatusAsync(
@@ -341,7 +297,8 @@ namespace scp.filestorage.Services
                 UpdatedAtUtc = session.UpdatedUtc,
                 CompletedAtUtc = session.CompletedAtUtc,
                 ExpiresAtUtc = session.ExpiresAtUtc,
-                StoredFileId = session.StoredFileId
+                StoredFileId = session.StoredFileId,
+                FileGuid = session.Status == MultipartUploadStatus.Completed ? session.UploadId : null
             };
         }
 
@@ -375,12 +332,16 @@ namespace scp.filestorage.Services
                     PhysicalPath = physicalPath,
                     CompletedAtUtc = completedAt,
                     Status = session.Status,
-                    StoredFileId = session.StoredFileId
+                    StoredFileId = session.StoredFileId,
+                FileGuid = session.Status == MultipartUploadStatus.Completed ? session.UploadId : null
                 };
             }
 
             if (session.Status == MultipartUploadStatus.Completing)
             {
+                // A failed/interrupted queue publication must be recoverable without restart.
+                await _backgroundTaskQueue.QueueAsync(
+                    FileStorageBackgroundTask.MergeMultipartUpload(session.TenantId, session.UploadId), CancellationToken.None);
                 return CreateCompleteResult(session, MultipartUploadStatus.Completing);
             }
 
@@ -389,14 +350,15 @@ namespace scp.filestorage.Services
             var parts = await _partRepository.GetBySessionIdAsync(session.Id, cancellationToken);
             ValidatePartsBeforeComplete(session, parts);
 
+            cancellationToken.ThrowIfCancellationRequested();
             await _sessionRepository.UpdateStatusAsync(
                 session.Id,
                 MultipartUploadStatus.Completing,
-                cancellationToken: cancellationToken);
+                cancellationToken: CancellationToken.None);
 
             await _backgroundTaskQueue.QueueAsync(
                 FileStorageBackgroundTask.MergeMultipartUpload(session.TenantId, session.UploadId),
-                cancellationToken);
+                CancellationToken.None);
 
             _logger.LogInformation(
                 "Multipart upload queued for background completion. UploadId={UploadId}",
@@ -421,13 +383,12 @@ namespace scp.filestorage.Services
 
             var parts = await _partRepository.GetBySessionIdAsync(session.Id, cancellationToken);
 
+            cancellationToken.ThrowIfCancellationRequested();
+            await _sessionRepository.UpdateStatusAsync(
+                session.Id, MultipartUploadStatus.Aborted, cancellationToken: CancellationToken.None);
             CleanupTempParts(session, parts);
 
-            await _partRepository.DeleteBySessionIdAsync(session.Id, cancellationToken);
-            await _sessionRepository.UpdateStatusAsync(
-                session.Id,
-                MultipartUploadStatus.Aborted,
-                cancellationToken: cancellationToken);
+            await _partRepository.DeleteBySessionIdAsync(session.Id, CancellationToken.None);
 
             var updatedUtc = DateTime.UtcNow;
 
@@ -452,7 +413,8 @@ namespace scp.filestorage.Services
 
         private static void EnsureSessionCanComplete(MultipartUploadSession session)
         {
-            if (session.Status is MultipartUploadStatus.Aborted or MultipartUploadStatus.Failed or MultipartUploadStatus.Expired)
+            if (session.Status is MultipartUploadStatus.Aborted or MultipartUploadStatus.Expired ||
+                session.Status == MultipartUploadStatus.Failed && session.ErrorCode != "complete.retryable_storage_failed")
                 throw new InvalidOperationException($"Upload is {session.Status}.");
 
             if (MultipartUploadExpirationService.GetExpirationUtc(session) <= DateTime.UtcNow)
@@ -523,9 +485,6 @@ namespace scp.filestorage.Services
         private string BuildTempStoragePrefix(Guid tenantId, Guid uploadId) =>
             Path.Combine(_applicationPaths.TempPath, tenantId.ToString("N"), uploadId.ToString("N"));
 
-        private string BuildPartStorageKey(MultipartUploadSession session, int partNumber) =>
-            Path.Combine(GetUploadDirectory(session), $"part-{partNumber:D8}.bin");
-
         private CompleteMultipartUploadResultDto CreateCompleteResult(
             MultipartUploadSession session,
             MultipartUploadStatus status)
@@ -553,7 +512,8 @@ namespace scp.filestorage.Services
                 PhysicalPath = physicalPath,
                 CompletedAtUtc = session.CompletedAtUtc ?? default,
                 Status = status,
-                StoredFileId = session.StoredFileId
+                StoredFileId = session.StoredFileId,
+                FileGuid = session.Status == MultipartUploadStatus.Completed ? session.UploadId : null
             };
         }
 

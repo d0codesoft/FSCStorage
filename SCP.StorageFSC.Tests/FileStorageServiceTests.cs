@@ -10,6 +10,7 @@ using SCP.StorageFSC.SecurityPermission;
 using SCP.StorageFSC.Services;
 using System.Security.Cryptography;
 using System.Text;
+using scp.filestorage.Common;
 
 namespace SCP.StorageFSC.Tests;
 
@@ -21,10 +22,28 @@ public sealed class FileStorageServiceTests : IDisposable
     private readonly TestCurrentTenantAccessor _currentTenant = new();
     private readonly TestTenantAuthorizationService _authorization = new();
     private readonly TestFileStorageBackgroundTaskQueue _backgroundTaskQueue = new();
+    private readonly List<FileTransferLimiter> _limiters = [];
 
     public FileStorageServiceTests()
     {
         Directory.CreateDirectory(_dataPath);
+    }
+
+    [Fact]
+    public async Task SaveFileAsync_SameExternalKeyAndContent_DoesNotInflateReferences()
+    {
+        var sut = CreateService();
+        foreach (var attempt in Enumerable.Range(0, 3))
+        {
+            using var content = new MemoryStream("unchanged document"u8.ToArray());
+            var result = await sut.SaveFileAsync(new SaveFileRequest
+            {
+                FileName = "same.txt", ExternalKey = "same-document", Content = content
+            }, TestContext.Current.CancellationToken);
+            Assert.True(result.Success);
+        }
+        Assert.Single(_tenantFiles.Items);
+        Assert.Equal(1, Assert.Single(_storedFiles.Items).ReferenceCount);
     }
 
     [Fact]
@@ -92,6 +111,7 @@ public sealed class FileStorageServiceTests : IDisposable
         Assert.Equal(2, existing.ReferenceCount);
         Assert.Single(_tenantFiles.Items);
         Assert.Equal(existing.Id, result.File!.StoredFileId);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(_dataPath, existing.PhysicalPath), cancellationToken));
         Assert.Empty(Directory.EnumerateFiles(_dataPath, ".tmp_*"));
     }
 
@@ -109,9 +129,96 @@ public sealed class FileStorageServiceTests : IDisposable
 
         Assert.False(result.Success);
         Assert.Equal(SaveFileStatus.ValidationError, result.Status);
-        Assert.Equal("validation.file_name_required", result.ErrorCode);
+        Assert.Equal("validation.file_name_invalid", result.ErrorCode);
         Assert.Empty(_storedFiles.Items);
         Assert.Empty(_tenantFiles.Items);
+    }
+
+    [Fact]
+    public async Task SaveFileAsync_TrustedHttpArtifact_MovesWithoutAnotherReadOrTemporaryCopy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bytes = "verified once at the HTTP boundary"u8.ToArray();
+        using var source = new ObservedReadStream(bytes);
+        await using var staged = await StagedFile.CreateAsync(source, Path.Combine(_dataPath, "http-staging"), 1024, bytes.Length, ct);
+        await using var opened = new FileStream(staged.TemporaryPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+        var result = await CreateService().SaveFileAsync(new()
+        {
+            FileName = "verified.txt", Content = opened, IsHttpTransferControlled = true, TrustedStagedFile = staged
+        }, ct);
+
+        Assert.True(result.Success);
+        Assert.Equal(bytes.Length, source.BytesRead);
+        Assert.Equal(0, opened.Position);
+        Assert.False(File.Exists(staged.TemporaryPath));
+        Assert.False(Directory.Exists(Path.Combine(_dataPath, "temp", "staging")));
+        var stored = Assert.Single(_storedFiles.Items);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(_dataPath, stored.PhysicalPath), ct));
+        Assert.Equal(staged.Sha256, result.File!.Sha256);
+        Assert.Equal(0, Assert.Single(_limiters).GetSnapshot().Upload.Admitted);
+    }
+
+    [Fact]
+    public async Task SaveFileAsync_CancelledDuringInitialStaging_LeavesNoRowsFilesOrLease()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var source = new ObservedReadStream(new byte[4096], cancellation.Cancel);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateService().SaveFileAsync(new()
+        {
+            FileName = "cancelled.bin", Content = source
+        }, cancellation.Token));
+        Assert.Empty(_storedFiles.Items);
+        Assert.Empty(_tenantFiles.Items);
+        Assert.Empty(Directory.GetFiles(_dataPath, "*", SearchOption.AllDirectories));
+        var metrics = Assert.Single(_limiters).GetSnapshot().Upload;
+        Assert.Equal(0, metrics.ActiveTransfers);
+        Assert.Equal(1, metrics.Cancelled);
+    }
+
+    [Fact]
+    public async Task SaveFileAsync_ReuploadAfterDeletion_RevivesIdentityAndRepairsPhysicalFile()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var service = CreateService();
+        var bytes = "restorable content"u8.ToArray();
+        var first = await service.SaveFileAsync(new() { FileName = "first.txt", Content = new MemoryStream(bytes) }, ct);
+        var storedId = first.File!.StoredFileId;
+        Assert.True(await service.DeleteFileAsync(first.File.FileGuid, ct));
+        Assert.True(Assert.Single(_storedFiles.Items).IsDeleted);
+        var second = await service.SaveFileAsync(new() { FileName = "second.txt", Content = new MemoryStream(bytes) }, ct);
+        Assert.True(second.Success);
+        Assert.Equal(storedId, second.File!.StoredFileId);
+        var stored = Assert.Single(_storedFiles.Items);
+        Assert.False(stored.IsDeleted);
+        Assert.Equal(1, stored.ReferenceCount);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(_dataPath, stored.PhysicalPath), ct));
+    }
+
+    private sealed class ObservedReadStream(byte[] bytes, Action? afterRead = null) : Stream
+    {
+        public int BytesRead;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var count = Math.Min(buffer.Length, bytes.Length - BytesRead);
+            bytes.AsMemory(BytesRead, count).CopyTo(buffer);
+            BytesRead += count;
+            if (count > 0) afterRead?.Invoke();
+            return ValueTask.FromResult(count);
+        }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     [Fact]
@@ -196,7 +303,7 @@ public sealed class FileStorageServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteFileAsync_WhenLastReference_RemovesPhysicalFileAndStoredRow()
+    public async Task DeleteFileAsync_WhenLastReference_RemovesPhysicalFileAndRetainsTombstone()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var sut = CreateService();
@@ -211,7 +318,8 @@ public sealed class FileStorageServiceTests : IDisposable
         var deleted = await sut.DeleteFileAsync(saveResult.File!.FileGuid, cancellationToken);
 
         Assert.True(deleted);
-        Assert.Empty(_storedFiles.Items);
+        Assert.True(Assert.Single(_storedFiles.Items).IsDeleted);
+        Assert.Equal(0, storedFile.ReferenceCount);
         Assert.False(File.Exists(fullPath));
         Assert.True(Assert.Single(_tenantFiles.Items).DeletedUtc.HasValue);
     }
@@ -271,6 +379,7 @@ public sealed class FileStorageServiceTests : IDisposable
 
     public void Dispose()
     {
+        foreach (var limiter in _limiters) limiter.DisposeAsync().AsTask().GetAwaiter().GetResult();
         if (Directory.Exists(_dataPath))
         {
             Directory.Delete(_dataPath, recursive: true);
@@ -293,15 +402,90 @@ public sealed class FileStorageServiceTests : IDisposable
                 LogsPath = Path.Combine(_dataPath, "logs"),
                 TempPath = Path.Combine(_dataPath, "temp")
             },
-            NullLogger<FileStorageService>.Instance);
+            NullLogger<FileStorageService>.Instance,
+            new InMemoryStorageCommitRepository(_storedFiles, _tenantFiles));
     }
 
-    private static FileTransferLimiter CreateTransferLimiter() =>
-        new(
+    private FileTransferLimiter CreateTransferLimiter()
+    {
+        var limiter = new FileTransferLimiter(
             maxConcurrentUploads: 4,
             maxConcurrentDownloads: 20,
             uploadBytesPerSecond: 50L * 1024 * 1024,
             downloadBytesPerSecond: 100L * 1024 * 1024);
+        _limiters.Add(limiter);
+        return limiter;
+    }
+
+    // This fake implements the repository contract for service-boundary tests. SQLite
+    // transaction, FK, compare/update and concurrent-commit behavior are verified separately.
+    private sealed class InMemoryStorageCommitRepository(InMemoryStoredFileRepository storedFiles, InMemoryTenantFileRepository tenantFiles) : IStorageCommitRepository
+    {
+        public Task<StoredFile?> FindBySha256Async(string sha256, CancellationToken cancellationToken = default) =>
+            Task.FromResult(storedFiles.Items.FirstOrDefault(file => file.Sha256 == sha256));
+
+        public Task<StorageCommitResult> CommitAsync(StoredFile candidate, TenantFile? link, Guid? multipartUploadId, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (storedFiles)
+            {
+                var stored = storedFiles.Items.FirstOrDefault(file => file.Sha256 == candidate.Sha256);
+                var duplicate = stored is not null;
+                if (stored is null)
+                {
+                    stored = candidate;
+                    storedFiles.InsertAsync(stored, cancellationToken).GetAwaiter().GetResult();
+                }
+                stored.IsDeleted = false;
+                stored.DeletedUtc = null;
+                if (link is null) return Task.FromResult(new StorageCommitResult(stored, null, duplicate));
+                var previous = tenantFiles.Items.FirstOrDefault(file => file.IsActive && file.TenantId == link.TenantId &&
+                    (file.FileGuid == link.FileGuid || !string.IsNullOrWhiteSpace(link.ExternalKey) && file.ExternalKey == link.ExternalKey));
+                if (previous is null)
+                {
+                    link.StoredFileId = stored.Id;
+                    tenantFiles.InsertAsync(link, cancellationToken).GetAwaiter().GetResult();
+                    stored.ReferenceCount++;
+                }
+                else
+                {
+                    if (previous.StoredFileId != stored.Id)
+                    {
+                        var old = storedFiles.Items.Single(file => file.Id == previous.StoredFileId);
+                        old.ReferenceCount = Math.Max(0, old.ReferenceCount - 1);
+                        stored.ReferenceCount++;
+                    }
+                    previous.StoredFileId = stored.Id;
+                    previous.FileName = link.FileName;
+                    previous.Category = link.Category;
+                    link = previous;
+                }
+                return Task.FromResult(new StorageCommitResult(stored, link, duplicate));
+            }
+        }
+
+        public Task<StoredFile?> DeleteTenantFileAsync(Guid tenantId, Guid fileGuid, CancellationToken cancellationToken = default)
+        {
+            lock (storedFiles)
+            {
+                var link = tenantFiles.Items.FirstOrDefault(file => file.TenantId == tenantId && file.FileGuid == fileGuid && file.IsActive);
+                if (link is null) return Task.FromResult<StoredFile?>(null);
+                link.IsActive = false;
+                link.DeletedUtc = DateTime.UtcNow;
+                var stored = storedFiles.Items.Single(file => file.Id == link.StoredFileId);
+                stored.ReferenceCount = Math.Max(0, stored.ReferenceCount - 1);
+                return Task.FromResult<StoredFile?>(stored);
+            }
+        }
+
+        public Task<StoredFile?> MarkOrphanDeletedAsync(Guid storedId, CancellationToken cancellationToken = default)
+        {
+            var stored = storedFiles.Items.FirstOrDefault(file => file.Id == storedId && file.ReferenceCount == 0);
+            if (stored is not null) { stored.IsDeleted = true; stored.DeletedUtc = DateTime.UtcNow; }
+            return Task.FromResult(stored);
+        }
+        public Task<IReadOnlyList<StoredFile>> GetAllStoredAsync(CancellationToken cancellationToken = default) => Task.FromResult(storedFiles.Items);
+    }
 
     private sealed class TestFileStorageBackgroundTaskQueue : IFileStorageBackgroundTaskQueue
     {

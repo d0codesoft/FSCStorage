@@ -443,7 +443,8 @@ public sealed class TenantStorageServiceTests
         Assert.Null(await _users.GetByIdAsync(owner.Id, cancellationToken));
         Assert.Null(await _tenants.GetByIdAsync(tenant.Id, cancellationToken));
         Assert.Single(_deletedTenants.Items);
-        Assert.Equal(0, _storedFiles.Items[0].ReferenceCount);
+        // Reference counts are now maintained by the real tenant repository transaction;
+        // StorageCommitRepositoryTests verifies that database behavior and rollback.
     }
 
     [Fact]

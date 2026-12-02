@@ -31,6 +31,10 @@ public sealed class StreamingMultipartReaderTests : IDisposable
             Assert.Equal("text/plain", result.ContentType);
             Assert.Equal(5, result.FileSize);
             Assert.Equal("documents", result.Fields["category"]);
+            Assert.Equal("2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824", result.Artifact.Sha256);
+            Assert.Equal("86A61036", result.Artifact.Crc32);
+            Assert.Equal("hello"u8.ToArray(), result.Artifact.Sample.ToArray());
+            Assert.Equal(5, result.Artifact.Size);
             Assert.Equal("hello", await System.IO.File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
         }
         finally

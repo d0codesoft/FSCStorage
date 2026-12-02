@@ -15,15 +15,29 @@ internal static class NetworkVerification
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     public static async Task RunP1Async(HttpClient client, string apiKey, Guid tenantId, Guid tenantGuid,
-        string certificateHash, string root, string storageRoot, Process process, CancellationToken cancellationToken)
+        string certificateHash, string root, string storageRoot, Process process, CancellationToken cancellationToken, bool atomicSettings = false)
     {
         var checks = new List<object>(); var measurements = new List<object>(); var failures = new List<string>();
-        long peakWorkingSet=0,peakPrivate=0,peakAspNetTemp=0,peakApplicationTemp=0;
-        using var monitorStop = new CancellationTokenSource();
-        var monitor=Task.Run(async()=>{while(!monitorStop.IsCancellationRequested){try{process.Refresh();peakWorkingSet=Math.Max(peakWorkingSet,process.WorkingSet64);peakPrivate=Math.Max(peakPrivate,process.PrivateMemorySize64);long Size(string path)=>Directory.Exists(path)?Directory.EnumerateFiles(path,"*",SearchOption.AllDirectories).Sum(f=>new FileInfo(f).Length):0;peakAspNetTemp=Math.Max(peakAspNetTemp,Size(Path.Combine(root,"aspnet-temp")));peakApplicationTemp=Math.Max(peakApplicationTemp,Size(Path.Combine(storageRoot,"temp")));await Task.Delay(20,monitorStop.Token);}catch(OperationCanceledException){break;}catch(IOException){}}});
-        async Task Setting(string name,long value){using var response=await client.PutAsJsonAsync("ui-api/system-settings/FileTransferLimiter."+name,new{value=value.ToString(System.Globalization.CultureInfo.InvariantCulture)},cancellationToken);Require(response.IsSuccessStatusCode,"Legacy setting update "+name+" "+(int)response.StatusCode);}
-        async Task Check(string name,Func<Task> operation){var watch=Stopwatch.StartNew();try{await operation();checks.Add(new{name,passed=true,seconds=watch.Elapsed.TotalSeconds});Console.WriteLine("PASS: "+name);}catch(Exception error){failures.Add(name);checks.Add(new{name,passed=false,seconds=watch.Elapsed.TotalSeconds,error=error.Message});Console.WriteLine("FAIL: "+name+": "+error.Message);}await File.WriteAllTextAsync(Path.Combine(root,"p1-progress.json"),JsonSerializer.Serialize(new{checks,measurements},Json),cancellationToken);}
-        async Task<Guid> Upload(long size,bool chunked=false,bool before=false,Version? version=null){using var form=new MultipartFormDataContent();if(before)form.Add(new StringContent("before"),"category");form.Add(new PatternContent(size,chunked),"file","p1.bin");if(!before)form.Add(new StringContent("after"),"category");using var request=new HttpRequestMessage(HttpMethod.Post,"api/files"){Content=form,Version=version??HttpVersion.Version11,VersionPolicy=HttpVersionPolicy.RequestVersionExact};using var response=await client.SendAsync(request,cancellationToken);var text=await response.Content.ReadAsStringAsync(cancellationToken);Require(response.IsSuccessStatusCode,"Upload "+(int)response.StatusCode+" "+text);Require(response.Version==request.Version,"Upload protocol.");using var json=JsonDocument.Parse(text);var file=json.RootElement.GetProperty("file");Require(file.GetProperty("sha256").GetString()!.Equals(PatternContent.Hash(size),StringComparison.OrdinalIgnoreCase),"Upload SHA256.");return file.GetProperty("fileGuid").GetGuid();}
+        var phase = atomicSettings ? "p3" : "p1";
+        using var resources = new ServerResourceMonitor(process, root, storageRoot);
+        async Task Setting(string name,long value)
+        {
+            if (atomicSettings)
+            {
+                const string path="ui-api/settings/file-transfer";
+                var current=await client.GetFromJsonAsync<JsonObject>(path,cancellationToken)??throw new InvalidOperationException("Missing typed settings.");
+                var settings=(JsonObject)current["settings"]!.DeepClone();settings[char.ToLowerInvariant(name[0])+name[1..]]=value;
+                using var response=await client.PutAsJsonAsync(path,new{expectedRevision=current["persistedRevision"]!.GetValue<long>(),settings},cancellationToken);
+                Require(response.IsSuccessStatusCode,"Atomic checkpoint setting "+name+" "+(int)response.StatusCode);
+            }
+            else
+            {
+                using var response=await client.PutAsJsonAsync("ui-api/system-settings/FileTransferLimiter."+name,new{value=value.ToString(System.Globalization.CultureInfo.InvariantCulture)},cancellationToken);
+                Require(response.IsSuccessStatusCode,"Legacy setting update "+name+" "+(int)response.StatusCode);
+            }
+        }
+        async Task Check(string name,Func<Task> operation){var watch=Stopwatch.StartNew();try{await operation();checks.Add(new{name,passed=true,seconds=watch.Elapsed.TotalSeconds});Console.WriteLine("PASS: "+name);}catch(Exception error){failures.Add(name);checks.Add(new{name,passed=false,seconds=watch.Elapsed.TotalSeconds,error=error.Message});Console.WriteLine("FAIL: "+name+": "+error.Message);}await File.WriteAllTextAsync(Path.Combine(root,phase+"-progress.json"),JsonSerializer.Serialize(new{checks,measurements},Json),cancellationToken);}
+        async Task<Guid> Upload(long size,bool chunked=false,bool before=false,Version? version=null){using var form=new MultipartFormDataContent();if(before)form.Add(new StringContent("before"),"category");using var content=new PatternContent(size,chunked);form.Add(content,"file","checkpoint.bin");if(!before)form.Add(new StringContent("after"),"category");using var request=new HttpRequestMessage(HttpMethod.Post,"api/files"){Content=form,Version=version??HttpVersion.Version11,VersionPolicy=HttpVersionPolicy.RequestVersionExact};using var response=await client.SendAsync(request,cancellationToken);var text=await response.Content.ReadAsStringAsync(cancellationToken);Require(response.IsSuccessStatusCode,"Upload "+(int)response.StatusCode+" "+text);Require(response.Version==request.Version,"Upload protocol.");using var json=JsonDocument.Parse(text);var file=json.RootElement.GetProperty("file");Require(file.GetProperty("sha256").GetString()!.Equals(PatternContent.Hash(size),StringComparison.OrdinalIgnoreCase),"Upload SHA256.");lock(measurements)measurements.Add(new{name="upload-client-transport-serialization",payloadBytes=size,serializationSeconds=content.SerializationSeconds,note="Transport serialization completion, not exact server consumption; TLS/socket buffering remains relevant."});return file.GetProperty("fileGuid").GetGuid();}
         async Task Download(Guid id,long size,Version? version=null){using var request=new HttpRequestMessage(HttpMethod.Get,"api/files/"+id){Version=version??HttpVersion.Version11,VersionPolicy=HttpVersionPolicy.RequestVersionExact};using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellationToken);Require(response.IsSuccessStatusCode,"Download "+(int)response.StatusCode);Require(response.Version==request.Version,"Download protocol.");await using var stream=await response.Content.ReadAsStreamAsync(cancellationToken);using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);var buffer=new byte[64*1024];long total=0;while(true){var count=await stream.ReadAsync(buffer,cancellationToken);if(count==0)break;hash.AppendData(buffer,0,count);total+=count;}Require(total==size&&Convert.ToHexString(hash.GetHashAndReset()).Equals(PatternContent.Hash(size),StringComparison.OrdinalIgnoreCase),"Download SHA256/length.");}
         async Task Measure(string name,long rate,int concurrency,long bytes,Func<Task> action){var watch=Stopwatch.StartNew();await action();var seconds=watch.Elapsed.TotalSeconds;measurements.Add(new{name,configuredBytesPerSecond=rate,concurrency,payloadBytes=bytes,seconds,clientPayloadBytesPerSecond=bytes/seconds,protocol="HTTPS HTTP/1.1",schedulerGrantedBytes=(long?)null,applicationBodyBytes=(long?)null});}
         Guid low=Guid.Empty,high=Guid.Empty;
@@ -54,15 +68,25 @@ internal static class NetworkVerification
                 var partSize=5*MiB;using var initialized=await client.PostAsJsonAsync("api/multipart/init",new{tenantId,fileName="p1-multipart.bin",fileSize=2*partSize,partSize,expectedChecksumSha256=PatternContent.Hash(2*partSize)},cancellationToken);Require(initialized.IsSuccessStatusCode,"Multipart init.");using var json=JsonDocument.Parse(await initialized.Content.ReadAsStringAsync(cancellationToken));var id=json.RootElement.GetProperty("uploadId").GetGuid();
                 async Task Part(int number){using var form=new MultipartFormDataContent();form.Add(new PatternContent(partSize),"file","part.bin");form.Add(new StringContent(PatternContent.Hash(partSize)),"partChecksumSha256");using var response=await client.PutAsync($"api/multipart/{id}/parts/{number}",form,cancellationToken);Require(response.IsSuccessStatusCode,"Multipart part "+(int)response.StatusCode);}
                 await Measure("parallel-multipart-parts",5*MiB,2,10*MiB,()=>Task.WhenAll(Part(1),Part(2)));
-                using var completed=await client.PostAsync($"api/multipart/{id}/complete",null,cancellationToken);Require(completed.IsSuccessStatusCode,"Multipart completion.");var merged=false;for(var i=0;i<200;i++){using var status=await client.GetFromJsonAsync<JsonDocument>($"api/multipart/{id}/status",cancellationToken);if(status!.RootElement.GetProperty("status").GetInt32()==3){Require(status.RootElement.GetProperty("finalChecksumSha256").GetString()!.Equals(PatternContent.Hash(10*MiB),StringComparison.OrdinalIgnoreCase),"Merged SHA256.");merged=true;break;}await Task.Delay(50,cancellationToken);}Require(merged,"Multipart merge finished.");
+                using var completed=await client.PostAsync($"api/multipart/{id}/complete",null,cancellationToken);Require(completed.IsSuccessStatusCode,"Multipart completion.");var merged=false;for(var i=0;i<200;i++){using var status=await client.GetFromJsonAsync<JsonDocument>($"api/multipart/{id}/status",cancellationToken);if(status!.RootElement.GetProperty("status").GetInt32()==3){Require(status.RootElement.GetProperty("finalChecksumSha256").GetString()!.Equals(PatternContent.Hash(10*MiB),StringComparison.OrdinalIgnoreCase),"Merged SHA256.");if(atomicSettings){Require(status.RootElement.GetProperty("fileGuid").GetGuid()==id,"Completed multipart exposes stable public file identity.");await Download(id,10*MiB);}merged=true;break;}await Task.Delay(50,cancellationToken);}Require(merged,"Multipart merge finished.");
             });
+            if(atomicSettings){
+                await Setting("UploadBytesPerSecond",50*MiB);await Setting("DownloadBytesPerSecond",100*MiB);
+                await Check("concurrent-first-seen-deduplication-and-reference-isolation",async()=>{
+                    var ids=await Task.WhenAll(Enumerable.Range(0,4).Select(_=>Upload(7*MiB)));Require(ids.Distinct().Count()==4,"Separate tenant references.");var metadata=await Task.WhenAll(ids.Select(id=>client.GetFromJsonAsync<JsonObject>($"api/files/{id}/metadata",cancellationToken)));Require(metadata.Select(item=>item!["storedFileId"]!.GetValue<Guid>()).Distinct().Count()==1,"First-seen duplicate uploads share one stored object.");using(var deleted=await client.DeleteAsync("api/files/"+ids[0],cancellationToken))Require(deleted.IsSuccessStatusCode,"Delete one reference.");await Task.WhenAll(ids.Skip(1).Select(id=>Download(id,7*MiB)));
+                });
+                await Check("external-key-replacement-and-same-content-retry",async()=>{
+                    async Task<Guid> Replace(long length,string key){using var form=new MultipartFormDataContent();form.Add(new PatternContent(length),"file","replace.bin");form.Add(new StringContent(key),"externalKey");using var response=await client.PostAsync("api/files",form,cancellationToken);Require(response.IsSuccessStatusCode,"Replace file.");using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));return json.RootElement.GetProperty("file").GetProperty("fileGuid").GetGuid();}
+                    var key=Guid.NewGuid().ToString();var first=await Replace(6*MiB,key);var second=await Replace(4*MiB,key);var third=await Replace(4*MiB,key);Require(first==second&&second==third,"Replacement preserves public file identity.");await Download(second,4*MiB);
+                });
+            }
+
         }
         finally{
-            monitorStop.Cancel();await monitor;
-            var report=new{timestampUtc=DateTime.UtcNow,checks,measurements,resources=new{peakWorkingSet,peakPrivate,peakAspNetTemp,peakApplicationTemp},failures,limitations=new[]{"Direct Windows Kestrel pinned HTTPS only. Physical wire/disk I/O and managed allocation counters unavailable.","This P1 checkpoint predates the administrative metrics/settings endpoint; scheduler grants and application body counters unavailable, so throughput is client payload per complete operation elapsed.","TLS/socket buffers are not interpreted as application consumption; admission proof withholds the entire second request body and requires429 from headers alone."}};
-            await File.WriteAllTextAsync(Path.Combine(root,"p1-results.json"),JsonSerializer.Serialize(report,Json));Console.WriteLine("ARTIFACT_ROOT="+root);
+            var report=new{timestampUtc=DateTime.UtcNow,checks,measurements,resources=resources.Snapshot(),failures,limitations=new[]{"Direct Windows Kestrel pinned HTTPS only. Physical wire/disk I/O and managed allocation counters unavailable.","This checkpoint does not query administrative metrics; scheduler grants and application body counters are unavailable here, so throughput is client payload per complete operation elapsed.","TLS/socket buffers are not interpreted as application consumption; admission proof withholds the entire second request body and requires429 from headers alone."}};
+            await File.WriteAllTextAsync(Path.Combine(root,phase+"-results.json"),JsonSerializer.Serialize(report,Json));Console.WriteLine("ARTIFACT_ROOT="+root);
         }
-        Require(failures.Count==0,"Failed P1 scenarios: "+string.Join(", ",failures));
+        Require(failures.Count==0,"Failed checkpoint scenarios: "+string.Join(", ",failures));
     }
 
     public static async Task RunP2Async(HttpClient client, string root, Process process, CancellationToken cancellationToken)
@@ -215,6 +239,10 @@ internal static class NetworkVerification
         await Configure(4, 20, 5 * MiB, 10 * MiB);
         await Check("metadata-before-chunked-no-content-length", async () => { var saved = await Upload(256 * 1024, metadataAfter:false,chunked:true); Require(saved.BodyBytes == -1,"Chunked multipart has no Content-Length."); await Download(saved.Id,256*1024); });
         await Check("https-http2-negotiation-and-integrity", async () => { var saved=await Upload(MiB,HttpVersion.Version20);Require(saved.Version==HttpVersion.Version20,"HTTP/2 upload.");await Download(saved.Id,MiB,HttpVersion.Version20); });
+        await Check("existing-range-disabled-semantics-remain-throttled",async()=>{
+            var saved=await Upload(64*1024);using var request=new HttpRequestMessage(HttpMethod.Get,"api/files/"+saved.Id);request.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(0,1023);
+            var before=await Stats();using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cancellationToken);Require(response.StatusCode==HttpStatusCode.OK,"Existing range support remains disabled; complete representation returned.");Require(response.Content.Headers.ContentLength==64*1024,"Complete body length preserved.");await response.Content.CopyToAsync(Stream.Null,cancellationToken);var after=await Stats();Require(Number(Direction(after,"download"),"consumedBytes")-Number(Direction(before,"download"),"consumedBytes")==64*1024,"Range header cannot bypass response byte accounting.");
+        });
         await Check("malformed-multipart-no-record", async () => {
             using var body = new StringContent("--broken\r\nContent-Disposition: form-data; name=\"file\"; filename=\"bad.bin\"\r\n\r\nincomplete");body.Headers.ContentType=System.Net.Http.Headers.MediaTypeHeaderValue.Parse("multipart/form-data; boundary=broken");
             var before=await client.GetStringAsync("api/files",cancellationToken);using var response=await client.PostAsync("api/files",body,cancellationToken);Require(response.StatusCode==HttpStatusCode.BadRequest,"Malformed request400.");var after=await client.GetStringAsync("api/files",cancellationToken);Require(before==after,"Malformed request must not register a file.");
@@ -240,10 +268,11 @@ internal static class NetworkVerification
             using(var active=await RawUpload.Connect(client.BaseAddress!,apiKey,tenantGuid,certificateHash,8*MiB,cancellationToken)){
                 await active.SendPrefix(cancellationToken);await Until(s=>Number(Direction(s,"upload"),"activeTransfers")==1,"Stalled request did not acquire admission before full body.");
                 using(var rejected=await RawUpload.Connect(client.BaseAddress!,apiKey,tenantGuid,certificateHash,8*MiB,cancellationToken))Require(await rejected.ReadStatus(cancellationToken)==429,"Occupied upload must reject429 without request body.");
+                var updatesStartedUtc=DateTime.UtcNow;
                 for(var i=0;i<1000;i++)await Configure(1,1,i%2==0?512*1024:1024*1024,MiB);
                 var during=await Stats();process.Refresh();Require(Number(Direction(during,"upload"),"activeTransfers")==1,"Settings preserve active lease.");
                 using(var rejected=await RawUpload.Connect(client.BaseAddress!,apiKey,tenantGuid,certificateHash,8*MiB,cancellationToken))Require(await rejected.ReadStatus(cancellationToken)==429,"Updates must not reset admission.");
-                measurements.Add(new{name="1000-live-updates",before,during,serverProcessHandlesBefore=startHandles,serverProcessHandlesAfter=process.HandleCount,serverPrivateBytesBefore=startPrivate,serverPrivateBytesAfter=process.PrivateMemorySize64});
+                measurements.Add(new{name="1000-live-updates",startedUtc=updatesStartedUtc,endedUtc=DateTime.UtcNow,before,during,serverProcessHandlesBefore=startHandles,serverProcessHandlesAfter=process.HandleCount,serverPrivateBytesBefore=startPrivate,serverPrivateBytesAfter=process.PrivateMemorySize64});
             }
             await Until(s=>Number(Direction(s,"upload"),"activeTransfers")==0 && Number(Direction(s,"upload"),"outstandingReservations")==0,"Disconnected upload must release lease and reservations.");
         });
@@ -278,7 +307,11 @@ internal static class NetworkVerification
             await Configure(4,20,5*MiB,10*MiB);var transfer=Upload(32*MiB);await Until(s=>Number(Direction(s,"upload"),"activeTransfers")>0,"Upload active.");
             await Configure(4,20,512*1024,10*MiB);var watch=Stopwatch.StartNew();var before=await Stats();await Task.Delay(2200,cancellationToken);var after=await Stats();var seconds=watch.Elapsed.TotalSeconds;
             var granted=Number(Direction(after,"upload"),"grantedBytes")-Number(Direction(before,"upload"),"grantedBytes");var burst=Number(Direction(before,"upload"),"burstCapacityBytes");Require(granted<=512*1024*seconds+burst,"Active transfer respects reduced rate.");
-            await Configure(4,20,5*MiB,10*MiB);var saved=await transfer;await Download(saved.Id,32*MiB);measurements.Add(new{name="live-rate-change",reducedWindowSeconds=seconds,reducedGrantedBytes=granted,before,after});
+            await Configure(4,20,5*MiB,10*MiB);watch.Restart();var beforeIncrease=await Stats();await Task.Delay(1200,cancellationToken);var afterIncrease=await Stats();var increaseSeconds=watch.Elapsed.TotalSeconds;
+            var increaseGranted=Number(Direction(afterIncrease,"upload"),"grantedBytes")-Number(Direction(beforeIncrease,"upload"),"grantedBytes");
+            Require(increaseGranted>512*1024*increaseSeconds+512*1024/10,"An existing transfer must exceed the old low-rate envelope after increase.");
+            Require(increaseGranted<=5*MiB*increaseSeconds+Number(Direction(afterIncrease,"upload"),"burstCapacityBytes"),"Increased rate still obeys its grant envelope.");
+            var saved=await transfer;await Download(saved.Id,32*MiB);measurements.Add(new{name="live-rate-change",reducedWindowSeconds=seconds,reducedGrantedBytes=granted,increasedWindowSeconds=increaseSeconds,increasedGrantedBytes=increaseGranted,before,after,beforeIncrease,afterIncrease});
         });
         await Check("stalled-clients-do-not-block-unrelated-transfer",async()=>{
             await Configure(2,2,MiB,MiB);
@@ -307,7 +340,7 @@ internal static class NetworkVerification
             async Task Part(int number){using var form=new MultipartFormDataContent();form.Add(new PatternContent(partSize),"file","part.bin");using var response=await client.PutAsync($"api/multipart/{uploadId}/parts/{number}",form,cancellationToken);Require(response.IsSuccessStatusCode,"Multipart part "+number+" "+(int)response.StatusCode);}
             await Measure("parallel-multipart-parts","upload",5*MiB,4,partSize*4,()=>Task.WhenAll(Enumerable.Range(1,4).Select(Part)));
             await Part(1);using var completed=await client.PostAsync($"api/multipart/{uploadId}/complete",null,cancellationToken);Require(completed.IsSuccessStatusCode,"Multipart completion queue.");
-            var done=false;for(var i=0;i<200;i++){using var status=await client.GetFromJsonAsync<JsonDocument>($"api/multipart/{uploadId}/status",cancellationToken);if(status!.RootElement.GetProperty("status").GetInt32()==3){Require(status.RootElement.GetProperty("finalChecksumSha256").GetString()!.Equals(PatternContent.Hash(partSize*4),StringComparison.OrdinalIgnoreCase),"Multipart final hash.");done=true;break;}await Task.Delay(50,cancellationToken);}Require(done,"Multipart merge completes.");
+            var done=false;for(var i=0;i<200;i++){using var status=await client.GetFromJsonAsync<JsonDocument>($"api/multipart/{uploadId}/status",cancellationToken);if(status!.RootElement.GetProperty("status").GetInt32()==3){Require(status.RootElement.GetProperty("finalChecksumSha256").GetString()!.Equals(PatternContent.Hash(partSize*4),StringComparison.OrdinalIgnoreCase),"Multipart final hash.");Require(status.RootElement.GetProperty("fileGuid").GetGuid()==uploadId,"Completed session exposes public file ID.");await Download(uploadId,partSize*4);done=true;break;}await Task.Delay(50,cancellationToken);}Require(done,"Multipart merge completes.");
         });
         await Check("concurrent-first-seen-duplicates-share-storage-and-reference-isolation",async()=>{
             await Configure(4,20,50*MiB,100*MiB);
@@ -339,7 +372,7 @@ internal static class NetworkVerification
             async Task Part(int number){using var form=new MultipartFormDataContent();form.Add(new PatternContent(partSize),"file","large-part.bin");using var response=await client.PutAsync($"api/multipart/{id}/parts/{number}",form,cancellationToken);Require(response.IsSuccessStatusCode,"Large part "+(int)response.StatusCode);}
             await Measure("multipart-256MiB","upload",50*MiB,4,256*MiB,()=>Task.WhenAll(Enumerable.Range(1,4).Select(Part)));
             var assembly=Stopwatch.StartNew();using var completed=await client.PostAsync($"api/multipart/{id}/complete",null,cancellationToken);Require(completed.IsSuccessStatusCode,"Large multipart complete.");var merged=false;
-            for(var i=0;i<400;i++){using var status=await client.GetFromJsonAsync<JsonDocument>($"api/multipart/{id}/status",cancellationToken);if(status!.RootElement.GetProperty("status").GetInt32()==3){Require(status.RootElement.GetProperty("finalChecksumSha256").GetString()!.Equals(PatternContent.Hash(256*MiB),StringComparison.OrdinalIgnoreCase),"Large multipart integrity.");merged=true;break;}await Task.Delay(50,cancellationToken);}Require(merged,"Large multipart merged.");measurements.Add(new{name="multipart-256MiB-completion-observation",seconds=assembly.Elapsed.TotalSeconds,note="Queue request through first completed status; includes queue/polling/hash validation and is not pure assembly CPU time."});
+            for(var i=0;i<400;i++){using var status=await client.GetFromJsonAsync<JsonDocument>($"api/multipart/{id}/status",cancellationToken);if(status!.RootElement.GetProperty("status").GetInt32()==3){Require(status.RootElement.GetProperty("finalChecksumSha256").GetString()!.Equals(PatternContent.Hash(256*MiB),StringComparison.OrdinalIgnoreCase),"Large multipart integrity.");Require(status.RootElement.GetProperty("fileGuid").GetGuid()==id,"Large multipart public file identity.");await Download(id,256*MiB);merged=true;break;}await Task.Delay(50,cancellationToken);}Require(merged,"Large multipart merged.");measurements.Add(new{name="multipart-256MiB-completion-observation",seconds=assembly.Elapsed.TotalSeconds,note="Queue request through first completed status; includes queue/polling/hash validation and is not pure assembly CPU time."});
         });
         await Check("crash-restart-restores-settings-cleans-staging-resets-connections",async()=>{
             await Configure(2,3,786432,1572864);
@@ -385,9 +418,11 @@ internal static class NetworkVerification
 
     private sealed class PatternContent(long length,bool chunked=false):HttpContent
     {
+        private readonly Stopwatch _watch=Stopwatch.StartNew();
+        public double SerializationSeconds { get; private set; }
         protected override bool TryComputeLength(out long value){value=length;return !chunked;}
         protected override Task SerializeToStreamAsync(Stream stream,TransportContext? context)=>SerializeToStreamAsync(stream,context,CancellationToken.None);
-        protected override async Task SerializeToStreamAsync(Stream stream,TransportContext? context,CancellationToken token){var buffer=Pattern();long remaining=length;while(remaining>0){var count=(int)Math.Min(remaining,buffer.Length);await stream.WriteAsync(buffer.AsMemory(0,count),token);remaining-=count;}}
+        protected override async Task SerializeToStreamAsync(Stream stream,TransportContext? context,CancellationToken token){var buffer=Pattern();long remaining=length;while(remaining>0){var count=(int)Math.Min(remaining,buffer.Length);await stream.WriteAsync(buffer.AsMemory(0,count),token);remaining-=count;}SerializationSeconds=_watch.Elapsed.TotalSeconds;}
         public static string Hash(long length){using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);var buffer=Pattern();while(length>0){var count=(int)Math.Min(length,buffer.Length);hash.AppendData(buffer,0,count);length-=count;}return Convert.ToHexString(hash.GetHashAndReset());}
         private static byte[] Pattern(){var buffer=new byte[64*1024];new Random(37).NextBytes(buffer);return buffer;}
     }

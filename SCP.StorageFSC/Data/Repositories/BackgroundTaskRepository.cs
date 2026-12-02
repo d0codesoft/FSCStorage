@@ -64,11 +64,30 @@ namespace SCP.StorageFSC.Data.Repositories
             try
             {
                 using var connection = _connectionFactory.CreateConnection();
-
-                await connection.ExecuteAsync(new CommandDefinition(
-                    sql,
-                    ToParameters(task),
-                    cancellationToken: cancellationToken));
+                if (connection.State != ConnectionState.Open) connection.Open();
+                using var transaction = connection.BeginTransaction(IsolationLevel.Serializable);
+                var inserted = await connection.ExecuteAsync(new CommandDefinition(sql, ToParameters(task),
+                    transaction, cancellationToken: cancellationToken));
+                Guid persistedId;
+                if (inserted > 0) persistedId = task.Id;
+                else
+                {
+                    const string existingSql = """
+                        SELECT id FROM background_tasks
+                        WHERE task_id=@TaskId OR
+                            (type=@Type AND status IN (0,1)
+                            AND COALESCE(tenant_id,X'00000000000000000000000000000000')=COALESCE(@TenantId,X'00000000000000000000000000000000')
+                            AND COALESCE(value_id,X'00000000000000000000000000000000')=COALESCE(@ValueId,X'00000000000000000000000000000000'))
+                        ORDER BY CASE WHEN task_id=@TaskId THEN 0 ELSE 1 END
+                        LIMIT 1;
+                        """;
+                    persistedId = await connection.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(existingSql,
+                        new { task.TaskId, task.Type, task.TenantId, task.ValueId }, transaction,
+                        cancellationToken: cancellationToken))
+                        ?? throw new RepositoryException("Background task insert was ignored without an existing matching task.", new InvalidOperationException("No matching durable task exists."));
+                }
+                transaction.Commit();
+                return persistedId;
             }
             catch (OperationCanceledException)
             {
@@ -82,8 +101,6 @@ namespace SCP.StorageFSC.Data.Repositories
             {
                 throw new RepositoryException($"Failed to insert background task '{task.TaskId}' due to database error.", ex);
             }
-
-            return task.Id;
         }
 
         public async Task<BackgroundTask?> GetByTaskIdAsync(
@@ -329,16 +346,16 @@ namespace SCP.StorageFSC.Data.Repositories
 
             using var connection = _connectionFactory.CreateConnection();
             var count = await connection.ExecuteScalarAsync<int>(
-                sql,
+                new CommandDefinition(sql,
                 new
                 {
                     Type       = type,
                     Completed  = (short)BackgroundTaskStatus.Completed,
                     Failed     = (short)BackgroundTaskStatus.Failed,
                     Canceled   = (short)BackgroundTaskStatus.Canceled,
-                    TenantId   = tenantId?.ToString(),
-                    ValueId    = valueId?.ToString()
-                });
+                    TenantId   = tenantId,
+                    ValueId    = valueId
+                }, cancellationToken: cancellationToken));
 
             return count > 0;
         }

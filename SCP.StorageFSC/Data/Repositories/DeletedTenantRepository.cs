@@ -125,22 +125,25 @@ namespace SCP.StorageFSC.Data.Repositories
                     cleanup_completed_utc = @CompletedUtc,
                     updated_utc = @CompletedUtc,
                     row_version = @RowVersion
-                WHERE id IN @Ids
+                WHERE id = @Id
                   AND cleanup_completed_utc IS NULL;
                 """;
 
             try
             {
                 using var connection = _connectionFactory.CreateConnection();
-                return await connection.ExecuteAsync(new CommandDefinition(
-                    sql,
-                    new
-                    {
-                        Ids = ids,
-                        CompletedUtc = completedUtc,
-                        RowVersion = Guid.NewGuid()
-                    },
-                    cancellationToken: cancellationToken));
+                if (connection.State != ConnectionState.Open) connection.Open();
+                using var transaction = connection.BeginTransaction();
+                var updated = 0;
+                // Dapper's list expansion does not apply our Guid scalar handler. Bind
+                // each identifier normally so SQLite comparisons remain BLOB(16).
+                foreach (var id in ids.Distinct())
+                    updated += await connection.ExecuteAsync(new CommandDefinition(sql,
+                        new { Id = id, CompletedUtc = completedUtc, RowVersion = Guid.NewGuid() }, transaction,
+                        cancellationToken: cancellationToken));
+                cancellationToken.ThrowIfCancellationRequested();
+                transaction.Commit();
+                return updated;
             }
             catch (OperationCanceledException)
             {

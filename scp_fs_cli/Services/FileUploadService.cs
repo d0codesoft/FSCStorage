@@ -141,7 +141,7 @@ namespace scp_fs_cli.Services
 
             return new UploadResult(
                 Mode: "multipart",
-                FileGuid: null,
+                FileGuid: statusResult.FileGuid,
                 UploadId: statusResult.UploadId,
                 Status: statusResult.Status.ToString(),
                 ResponseText: statusResult.ToDisplayJson());
@@ -277,7 +277,10 @@ namespace scp_fs_cli.Services
                         var reason = string.IsNullOrWhiteSpace(status.ErrorMessage)
                             ? status.Status.ToString()
                             : $"{status.Status}: {status.ErrorMessage}";
-                        throw new InvalidOperationException($"Multipart operation did not complete successfully. {reason}");
+                        var retry = status.CanRetryCompletion
+                            ? $" Completion can be requested again explicitly for upload {status.UploadId}; it was not retried automatically."
+                            : string.Empty;
+                        throw new InvalidOperationException($"Multipart operation did not complete successfully. {reason}{retry}");
                 }
 
                 await Task.Delay(delay, cancellationToken).ConfigureAwait(false);

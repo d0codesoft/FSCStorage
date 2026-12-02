@@ -46,10 +46,9 @@ public sealed class StreamingMultipartReader(string temporaryRootPath)
         };
         var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
-        string? temporaryPath = null;
+        StagedFile? artifact = null;
         string? fileName = null;
         string? contentType = null;
-        long fileSize = 0;
         var sectionCount = 0;
         var metadataBytes = 0;
 
@@ -71,7 +70,7 @@ public sealed class StreamingMultipartReader(string temporaryRootPath)
 
                 if (disposition.FileName.HasValue || disposition.FileNameStar.HasValue)
                 {
-                    if (!name.Equals("file", StringComparison.OrdinalIgnoreCase) || temporaryPath is not null)
+                    if (!name.Equals("file", StringComparison.OrdinalIgnoreCase) || artifact is not null)
                         throw Invalid("Exactly one file section named 'file' is supported.");
                     try
                     {
@@ -86,22 +85,14 @@ public sealed class StreamingMultipartReader(string temporaryRootPath)
                         !MediaTypeHeaderValue.TryParse(section.ContentType, out _))
                         throw Invalid("The file content type is invalid.");
                     contentType = section.ContentType;
-                    EnsureTemporaryRoot();
-                    temporaryPath = FileStoragePathBuilder.ResolveUnderRoot(temporaryRootPath, $"{Guid.CreateVersion7():N}.upload");
-                    await using var output = CreateTemporaryFile(temporaryPath);
-                    while (true)
+                    try
                     {
-                        var read = await ReadSectionAsync(section.Body, buffer.AsMemory(0, BufferSize), cancellationToken);
-                        if (read == 0)
-                            break;
-                        if (read > maxFileBytes - fileSize)
-                            throw TooLarge("The file exceeds its maximum size.");
-                        await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                        fileSize += read;
+                        artifact = await StagedFile.CreateAsync(new SectionReadStream(section.Body), temporaryRootPath,
+                            maxFileBytes, null, cancellationToken);
                     }
-                    if (fileSize == 0)
+                    catch (InvalidDataException ex) { throw TooLarge("The file exceeds its maximum size.", ex); }
+                    if (artifact.Size == 0)
                         throw Invalid("An empty file cannot be uploaded.");
-                    await output.FlushAsync(cancellationToken);
                 }
                 else
                 {
@@ -136,19 +127,19 @@ public sealed class StreamingMultipartReader(string temporaryRootPath)
             while (await body.ReadAsync(buffer.AsMemory(0, BufferSize), cancellationToken) != 0) { }
             if (!body.HasValidEnding)
                 throw Invalid("The multipart request has an invalid closing boundary or trailing content.");
-            if (temporaryPath is null || fileName is null)
+            if (artifact is null || fileName is null)
                 throw Invalid("A file is required.");
 
-            var result = new StreamingMultipartFile(temporaryPath, fileName, contentType, fileSize,
+            var result = new StreamingMultipartFile(artifact, fileName, contentType,
                 new ReadOnlyDictionary<string, string>(fields));
-            temporaryPath = null; // Ownership transfers only after every section and EOF validate.
+            artifact = null; // Ownership transfers only after every section and EOF validate.
             return result;
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-            if (temporaryPath is not null)
-                DeleteTemporaryFile(temporaryPath);
+            if (artifact is not null)
+                await artifact.DisposeAsync();
         }
     }
 
@@ -183,38 +174,23 @@ public sealed class StreamingMultipartReader(string temporaryRootPath)
             ? TooLarge("A multipart section or its headers exceed the configured limit.", error)
             : Invalid("The multipart request is malformed.", error);
 
-    private void EnsureTemporaryRoot()
-    {
-        if (OperatingSystem.IsWindows())
-            Directory.CreateDirectory(temporaryRootPath);
-        else
-            Directory.CreateDirectory(temporaryRootPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-    }
-
-    private static FileStream CreateTemporaryFile(string path)
-    {
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            BufferSize = BufferSize,
-            Options = FileOptions.Asynchronous | FileOptions.SequentialScan
-        };
-        if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        return new FileStream(path, options);
-    }
-
-    internal static void DeleteTemporaryFile(string path)
-    {
-        try { File.Delete(path); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-    }
-
     private static StreamingMultipartException Invalid(string message, Exception? inner = null) => new(message, 400, inner);
     private static StreamingMultipartException TooLarge(string message, Exception? inner = null) => new(message, 413, inner);
+
+    private sealed class SectionReadStream(Stream section) : Stream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => ReadSectionAsync(section, buffer, cancellationToken);
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 
     private sealed class RequestBodyStream(Stream inner, long maximumBytes, byte[] closingBoundary) : Stream
     {
@@ -296,29 +272,23 @@ public sealed class StreamingMultipartReader(string temporaryRootPath)
 
 public sealed class StreamingMultipartFile : IAsyncDisposable
 {
-    private int _disposed;
-    public string TemporaryPath { get; }
+    internal StagedFile Artifact { get; }
+    public string TemporaryPath => Artifact.TemporaryPath;
     public string FileName { get; }
     public string? ContentType { get; }
-    public long FileSize { get; }
+    public long FileSize => Artifact.Size;
     public IReadOnlyDictionary<string, string> Fields { get; }
 
-    internal StreamingMultipartFile(string temporaryPath, string fileName, string? contentType, long fileSize,
+    internal StreamingMultipartFile(StagedFile artifact, string fileName, string? contentType,
         IReadOnlyDictionary<string, string> fields)
     {
-        TemporaryPath = temporaryPath;
+        Artifact = artifact;
         FileName = fileName;
         ContentType = contentType;
-        FileSize = fileSize;
         Fields = fields;
     }
 
-    public ValueTask DisposeAsync()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0)
-            StreamingMultipartReader.DeleteTemporaryFile(TemporaryPath);
-        return ValueTask.CompletedTask;
-    }
+    public ValueTask DisposeAsync() => Artifact.DisposeAsync();
 }
 
 public sealed class StreamingMultipartException(string message, int statusCode, Exception? inner = null) : IOException(message, inner)

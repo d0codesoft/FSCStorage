@@ -33,7 +33,7 @@ public sealed class StreamingFileUploadService(
             {
                 FileName = staged.FileName, ContentType = staged.ContentType, Content = input,
                 Category = staged.Fields.GetValueOrDefault("category"), ExternalKey = staged.Fields.GetValueOrDefault("externalKey"),
-                IsHttpTransferControlled = true
+                IsHttpTransferControlled = true, TrustedStagedFile = staged.Artifact
             }, cancellationToken);
             if (!result.Success && slot is TransferLease lease) lease.SetOutcome(TransferOutcome.Failed);
             return result;
@@ -65,7 +65,7 @@ public sealed class StreamingFileUploadService(
             {
                 UploadId = uploadId, PartNumber = partNumber, Content = input, ContentLength = staged.FileSize,
                 ContentType = staged.ContentType, PartChecksumSha256 = staged.Fields.GetValueOrDefault("partChecksumSha256"),
-                IsHttpTransferControlled = true
+                IsHttpTransferControlled = true, TrustedStagedFile = staged.Artifact
             }, cancellationToken);
         }
         catch (OperationCanceledException) { SetOutcome(slot, TransferOutcome.Cancelled); throw; }
@@ -88,7 +88,7 @@ public sealed class StreamingFileUploadService(
             throw new BadHttpRequestException("The upload request exceeds its maximum size.", StatusCodes.Status413PayloadTooLarge);
     }
 
-    private static FileStream OpenStaged(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+    private static FileStream OpenStaged(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
     private static Guid ParseUploadId(string? value) => Guid.TryParse(value, out var id) && id != Guid.Empty ? id : throw new ArgumentException("A valid uploadId is required.");
     private static int ParsePartNumber(string? value) => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0 ? number : throw new ArgumentException("A positive partNumber is required.");
     private static void SetOutcome(IAsyncDisposable slot, TransferOutcome outcome) { if (slot is TransferLease lease) lease.SetOutcome(outcome); }

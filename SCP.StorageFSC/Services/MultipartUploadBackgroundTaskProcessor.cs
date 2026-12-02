@@ -6,7 +6,6 @@ using SCP.StorageFSC.Data.Models;
 using SCP.StorageFSC.Data.Repositories;
 using SCP.StorageFSC.InterfacesService;
 using SCP.StorageFSC.Services;
-using System.Security.Cryptography;
 
 namespace scp.filestorage.Services
 {
@@ -32,149 +31,58 @@ namespace scp.filestorage.Services
             _logger = logger;
         }
 
-        public async Task MergePartsAsync(
-            Guid uploadId,
-            CancellationToken cancellationToken = default)
+        public async Task MergePartsAsync(Guid uploadId, CancellationToken cancellationToken = default)
         {
             using var sessionLock = await MultipartUploadSynchronization.AcquireAsync(uploadId, cancellationToken);
-            var session = await _sessionRepository.GetByUploadIdAsync(uploadId, cancellationToken);
-            if (session is null)
-            {
-                _logger.LogWarning("Multipart background merge skipped because session was not found. UploadId={UploadId}", uploadId);
-                return;
-            }
-
-            if (session.Status == MultipartUploadStatus.Completed)
-                return;
-
+            var session = await _sessionRepository.GetByUploadIdAsync(uploadId, cancellationToken)
+                ?? throw new FileNotFoundException("The multipart session is unavailable.");
+            if (session.Status == MultipartUploadStatus.Completed) return;
             if (session.Status != MultipartUploadStatus.Completing)
-            {
-                _logger.LogWarning(
-                    "Multipart background merge skipped because session is not completing. UploadId={UploadId}, Status={Status}",
-                    uploadId,
-                    session.Status);
-                return;
-            }
-
+                throw new InvalidOperationException("The multipart session is not completing.");
             var parts = await _partRepository.GetBySessionIdAsync(session.Id, cancellationToken);
-            var mergePath = FileStoragePathBuilder.ResolveUnderRoot(GetTempRootPath(), $"{session.UploadId:N}.merged");
-
             try
             {
                 if (MultipartUploadExpirationService.GetExpirationUtc(session) <= DateTime.UtcNow)
                 {
+                    session.Status = MultipartUploadStatus.Expired;
                     await _sessionRepository.UpdateStatusAsync(session.Id, MultipartUploadStatus.Expired,
                         failedAtUtc: DateTime.UtcNow, cancellationToken: cancellationToken);
-                    CleanupTempParts(session, parts);
-                    return;
+                    await CleanupTempPartsAsync(session, cancellationToken);
+                    throw new InvalidOperationException("The multipart session expired before assembly.");
                 }
                 ValidatePartsBeforeComplete(session, parts);
-
-                Directory.CreateDirectory(Path.GetDirectoryName(mergePath)!);
-                await MergePartsToFileAsync(session, parts, mergePath, cancellationToken);
-
-                var fileInfo = new FileInfo(mergePath);
-                if (fileInfo.Length != session.TotalFileSize)
-                {
-                    throw new InvalidOperationException(
-                        $"Merged file size mismatch. Expected {session.TotalFileSize}, actual {fileInfo.Length}.");
-                }
-
-                var checksum = await ComputeSha256Async(mergePath, cancellationToken);
+                await using var source = new VerifiedMultipartReadStream(parts.OrderBy(part => part.PartNumber).ToArray(), GetUploadDirectory(session));
+                await using var staged = await StagedFile.CreateAsync(source, Path.Combine(GetTempRootPath(), "staging"),
+                    session.TotalFileSize, session.TotalFileSize, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(session.ExpectedChecksumSha256) &&
-                    !string.Equals(checksum, session.ExpectedChecksumSha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("Multipart upload checksum mismatch.");
-
-                var storedFile = await _fileStorageService.StoreTemporaryFileAsync(mergePath, session.OriginalFileName, session.ContentType, cancellationToken).ConfigureAwait(false);
-
-                session.FinalChecksumSha256 = storedFile.Sha256;
-                await _sessionRepository.UpdateAsync(session, cancellationToken);
-                await _sessionRepository.UpdateStatusAsync(
-                    session.Id,
-                    MultipartUploadStatus.Completed,
-                    completedAtUtc: DateTime.UtcNow,
-                    storedFileId: storedFile.Id,
-                    cancellationToken: cancellationToken);
-
-                _logger.LogInformation(
-                    "Multipart background merge completed. UploadId={UploadId}, FinalPath={FinalPath}",
-                    session.UploadId,
-                    storedFile.PhysicalPath);
-
-                CleanupTempParts(session, parts);
+                    !staged.Sha256.Equals(session.ExpectedChecksumSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The assembled multipart digest does not match.");
+                var storage = _fileStorageService as IStagedFileStorageService
+                    ?? throw new InvalidOperationException("Verified staged storage is required for multipart completion.");
+                var committed = await storage.CommitMultipartAsync(session, staged, cancellationToken);
+                _logger.LogInformation("Multipart assembly and commit completed. PayloadBytes={PayloadBytes}, Deduplicated={Deduplicated}",
+                    staged.Size, committed.Deduplicated);
             }
-            catch (OperationCanceledException)
-            {
-                TryDelete(mergePath);
-                throw;
-            }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                TryDelete(mergePath);
-                await _sessionRepository.UpdateStatusAsync(
-                    session.Id,
-                    MultipartUploadStatus.Failed,
-                    errorCode: "complete.background_failed",
-                    errorMessage: "Multipart completion failed.",
-                    failedAtUtc: DateTime.UtcNow,
-                    cancellationToken: cancellationToken);
-
-                _logger.LogError(ex, "Multipart background merge failed. UploadId={UploadId}", uploadId);
-            }
-        }
-
-        private async Task MergePartsToFileAsync(
-            MultipartUploadSession session,
-            IReadOnlyList<MultipartUploadPart> parts,
-            string destinationPath,
-            CancellationToken cancellationToken)
-        {
-            var orderedParts = parts.OrderBy(x => x.PartNumber).ToList();
-
-            await using var destination = new FileStream(
-                destinationPath,
-                FileMode.Create,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 128 * 1024,
-                useAsync: true);
-
-            foreach (var part in orderedParts)
-            {
-                var sourcePath = FileStoragePathBuilder.ResolveUnderRoot(GetUploadDirectory(session), part.StorageKey, allowRooted: true);
-                if (!File.Exists(sourcePath))
-                    throw new FileNotFoundException($"Part file not found: {sourcePath}");
-
-                await using var source = new FileStream(
-                    sourcePath,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.Read,
-                    bufferSize: 128 * 1024,
-                    useAsync: true);
-
-                if (source.Length != part.SizeInBytes)
-                    throw new InvalidOperationException($"Part {part.PartNumber} size mismatch.");
-
-                using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                var buffer = new byte[128 * 1024];
-                long copied = 0;
-                int read;
-                while ((read = await source.ReadAsync(buffer, cancellationToken)) != 0)
+                if (session.Status != MultipartUploadStatus.Expired)
                 {
-                    if (read > part.SizeInBytes - copied)
-                        throw new InvalidOperationException($"Part {part.PartNumber} exceeds its expected size.");
-                    copied += read;
-                    sha256.AppendData(buffer, 0, read);
-                    await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    var retryable = ex is SCP.StorageFSC.Data.RepositoryException ||
+                        ex is IOException and not FileNotFoundException;
+                    await _sessionRepository.UpdateStatusAsync(session.Id, MultipartUploadStatus.Failed,
+                        errorCode: retryable ? "complete.retryable_storage_failed" : "complete.integrity_failed",
+                        errorMessage: retryable ? "Storage is temporarily unavailable. Completion can be retried before session expiry." : "Multipart completion failed its validation or integrity check.",
+                        failedAtUtc: DateTime.UtcNow, cancellationToken: CancellationToken.None);
                 }
-                var checksum = Convert.ToHexString(sha256.GetHashAndReset());
-                if (copied != part.SizeInBytes || string.IsNullOrWhiteSpace(part.ChecksumSha256) ||
-                    !string.Equals(checksum, part.ChecksumSha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException($"Part {part.PartNumber} integrity check failed.");
+                _logger.LogError(ex, "Multipart assembly or commit failed.");
+                // The worker must mark this task failed rather than report a successful merge.
+                throw;
             }
-
-            await destination.FlushAsync(cancellationToken);
+            // Failure to reclaim parts after a committed session must never turn completion
+            // into failure. Expiration/startup cleanup retries physical reclamation safely.
+            try { await CleanupTempPartsAsync(session, CancellationToken.None); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Committed multipart parts await cleanup."); }
         }
 
         private static void ValidatePartsBeforeComplete(
@@ -211,39 +119,11 @@ namespace scp.filestorage.Services
             }
         }
 
-        private async Task<string> ComputeSha256Async(string filePath, CancellationToken cancellationToken)
+        private async Task CleanupTempPartsAsync(MultipartUploadSession session, CancellationToken cancellationToken)
         {
-            await using var stream = new FileStream(
-                filePath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 128 * 1024,
-                useAsync: true);
-
-            using var sha = SHA256.Create();
-            var hash = await sha.ComputeHashAsync(stream, cancellationToken);
-            return Convert.ToHexString(hash);
-        }
-
-        private void CleanupTempParts(
-            MultipartUploadSession session,
-            IReadOnlyList<MultipartUploadPart> parts)
-        {
-            _partRepository.DeleteBySessionIdAsync(session.Id).GetAwaiter().GetResult();
-
-            var uploadDir = GetUploadDirectory(session);
-            if (Directory.Exists(uploadDir))
-            {
-                try
-                {
-                    Directory.Delete(uploadDir, recursive: true);
-                }
-                catch
-                {
-                    // intentionally ignored
-                }
-            }
+            var uploadDirectory = GetUploadDirectory(session);
+            if (Directory.Exists(uploadDirectory)) Directory.Delete(uploadDirectory, recursive: true);
+            await _partRepository.DeleteBySessionIdAsync(session.Id, cancellationToken);
         }
 
         private static long GetExpectedPartSize(MultipartUploadSession session, int partNumber)

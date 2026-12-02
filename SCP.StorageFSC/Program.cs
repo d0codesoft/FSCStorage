@@ -108,6 +108,7 @@ builder.Services.AddScoped<IApiTokenRepository, ApiTokenRepository>();
 builder.Services.AddScoped<IApiTokenConnectionLogRepository, ApiTokenConnectionLogRepository>();
 builder.Services.AddScoped<IUserAuthenticationAuditLogRepository, UserAuthenticationAuditLogRepository>();
 builder.Services.AddScoped<IStoredFileRepository, StoredFileRepository>();
+builder.Services.AddScoped<IStorageCommitRepository, StorageCommitRepository>();
 builder.Services.AddScoped<ITenantFileRepository, TenantFileRepository>();
 builder.Services.AddScoped<ITenantStorageService, TenantStorageService>();
 builder.Services.AddScoped<IUserStorageService, UserStorageService>();
@@ -162,8 +163,12 @@ builder.Services.AddScoped<IFileStorageConsistencyService, FileStorageConsistenc
 builder.Services.AddScoped<IMultipartUploadBackgroundTaskProcessor, MultipartUploadBackgroundTaskProcessor>();
 builder.Services.AddScoped<IFileStorageMultipartService, FileStorageMultipartService>();
 builder.Services.AddScoped<MultipartUploadExpirationService>();
+builder.Services.AddSingleton<StorageRecoveryState>();
+builder.Services.AddScoped<StorageRecoveryService>();
+builder.Services.AddHostedService<StorageRecoveryBackgroundService>();
 builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
 builder.Services.AddHostedService<FileStorageBackgroundService>();
+builder.Services.AddHostedService<CompletingMultipartReconciliationService>();
 builder.Services.AddHostedService<FileStorageCleanupBackgroundService>();
 
 builder.Services.AddControllers();
@@ -180,6 +185,8 @@ var app = builder.Build();
 
 await app.InitializeDatabaseAsync();
 await app.LoadSystemSettingsAsync();
+await using (var recoveryScope = app.Services.CreateAsyncScope())
+    await recoveryScope.ServiceProvider.GetRequiredService<StorageRecoveryService>().RecoverAsync(startup: true, CancellationToken.None);
 await app.InitializeAdminTokenAsync();
 
 app.UseTransportSecurity();

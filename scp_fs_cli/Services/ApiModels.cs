@@ -45,7 +45,11 @@ namespace scp_fs_cli.Services
         [property: JsonPropertyName("relativePath")] string RelativePath,
         [property: JsonPropertyName("completedAtUtc")] DateTime CompletedAtUtc,
         [property: JsonPropertyName("status")] MultipartUploadStatus Status,
-        [property: JsonPropertyName("storedFileId")] Guid? StoredFileId);
+        [property: JsonPropertyName("storedFileId")] Guid? StoredFileId)
+    {
+        [JsonPropertyName("fileGuid")]
+        public Guid? FileGuid { get; init; }
+    }
 
     public sealed record MultipartUploadStatusResult(
         [property: JsonPropertyName("uploadId")] Guid UploadId,
@@ -70,7 +74,13 @@ namespace scp_fs_cli.Services
         [property: JsonPropertyName("updatedAtUtc")] DateTime? UpdatedAtUtc,
         [property: JsonPropertyName("completedAtUtc")] DateTime? CompletedAtUtc,
         [property: JsonPropertyName("expiresAtUtc")] DateTime? ExpiresAtUtc,
-        [property: JsonPropertyName("storedFileId")] Guid? StoredFileId);
+        [property: JsonPropertyName("storedFileId")] Guid? StoredFileId)
+    {
+        [JsonPropertyName("fileGuid")]
+        public Guid? FileGuid { get; init; }
+        [JsonPropertyName("canRetryCompletion")]
+        public bool CanRetryCompletion { get; init; }
+    }
 
     public sealed record UploadMultipartPartResult(
         [property: JsonPropertyName("uploadId")] Guid UploadId,

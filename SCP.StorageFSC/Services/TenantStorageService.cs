@@ -559,20 +559,6 @@ namespace SCP.StorageFSC.Services
         }
         private async Task<bool> DeleteTenantOwnedDataAsync(Tenant tenant, CancellationToken cancellationToken)
         {
-            var tenantFiles = await _tenantFileRepository.GetByTenantIdAsync(tenant.Id, cancellationToken);
-            var storedFileUsage = tenantFiles
-                .GroupBy(file => file.StoredFileId)
-                .Select(group => new { StoredFileId = group.Key, Count = group.Count() })
-                .ToList();
-
-            foreach (var usage in storedFileUsage)
-            {
-                await _storedFileRepository.DecrementReferenceCountAsync(
-                    usage.StoredFileId,
-                    usage.Count,
-                    cancellationToken);
-            }
-
             await _deletedTenantRepository.InsertAsync(new DeletedTenant
             {
                 TenantId = tenant.Id,

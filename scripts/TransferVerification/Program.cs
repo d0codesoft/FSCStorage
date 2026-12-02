@@ -12,18 +12,18 @@ using FscStorage.Security;
 
 if (args.Length == 0)
 {
-    Console.Error.WriteLine("Usage: TransferVerification <published-server-executable> [--p1|--p2|--verify]. Omit the mode only for the legacy baseline.");
+    Console.Error.WriteLine("Usage: TransferVerification <published-server-executable> [--p1|--p2|--p3|--verify]. Optional: --counters <dotnet-counters-executable>. Omit the mode only for the legacy baseline.");
     Environment.ExitCode = 2;
     return;
 }
 
 using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
 var cancellationToken = timeout.Token;
-var prefix = args.Contains("--verify") ? "fsc-transfer-verification-" : args.Contains("--p2") ? "fsc-transfer-p2-" : args.Contains("--p1") ? "fsc-transfer-p1-" : "fsc-transfer-baseline-";
+var prefix = args.Contains("--verify") ? "fsc-transfer-verification-" : args.Contains("--p3") ? "fsc-transfer-p3-" : args.Contains("--p2") ? "fsc-transfer-p2-" : args.Contains("--p1") ? "fsc-transfer-p1-" : "fsc-transfer-baseline-";
 var root = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N"));
-Directory.CreateDirectory(root);
 if (OperatingSystem.IsWindows())
 {
+    Directory.CreateDirectory(root);
     var security = new DirectorySecurity();
     security.SetAccessRuleProtection(true, false);
     using var identity = WindowsIdentity.GetCurrent();
@@ -31,6 +31,10 @@ if (OperatingSystem.IsWindows())
         security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
             InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
     new DirectoryInfo(root).SetAccessControl(security);
+}
+else
+{
+    Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 }
 var httpPort = FreePort();
 var httpsPort = FreePort();
@@ -80,9 +84,16 @@ using var handler = new HttpClientHandler
     AllowAutoRedirect = false,
     ServerCertificateCustomValidationCallback = (_, actual, _, _) => actual?.GetCertHashString(HashAlgorithmName.SHA256) == hash
 };
+RuntimeCounterSession? runtimeCounters = null;
 using var client = new HttpClient(handler) { BaseAddress = new Uri($"https://localhost:{httpsPort}/"), Timeout = TimeSpan.FromMinutes(3) };
 try
 {
+    var counterIndex = Array.IndexOf(args, "--counters");
+    if (counterIndex >= 0)
+    {
+        if (counterIndex + 1 >= args.Length) throw new ArgumentException("--counters requires the collector executable path.");
+        runtimeCounters = new RuntimeCounterSession(args[counterIndex + 1], process.Id, root);
+    }
     var ready = false;
     for (var attempt = 0; attempt < 100; attempt++)
     {
@@ -122,6 +133,11 @@ try
     if (args.Contains("--p2"))
     {
         await NetworkVerification.RunP2Async(client, root, process, cancellationToken);
+        return;
+    }
+    if (args.Contains("--p3"))
+    {
+        await NetworkVerification.RunP1Async(client, key, tenantId, tenantGuid, hash, root, storageRoot, process, cancellationToken, atomicSettings: true);
         return;
     }
     if (args.Contains("--verify"))
@@ -185,6 +201,7 @@ finally
     await process.WaitForExitAsync();
     await File.WriteAllTextAsync(Path.Combine(root, "stdout.log"), await stdout);
     await File.WriteAllTextAsync(Path.Combine(root, "stderr.log"), await stderr);
+    if (runtimeCounters is not null) await runtimeCounters.DisposeAsync();
 }
 
 static void Require(bool condition, string check)

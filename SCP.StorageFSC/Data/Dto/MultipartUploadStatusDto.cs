@@ -29,5 +29,8 @@ namespace scp.filestorage.Data.Dto
         public DateTime? CompletedAtUtc { get; set; }
         public DateTime? ExpiresAtUtc { get; set; }
         public Guid? StoredFileId { get; set; }
+        public Guid? FileGuid { get; set; }
+        public bool CanRetryCompletion => Status == MultipartUploadStatus.Failed && ErrorCode == "complete.retryable_storage_failed" &&
+            (ExpiresAtUtc ?? CreatedAtUtc.AddHours(24)) > DateTime.UtcNow;
     }
 }

@@ -42,8 +42,42 @@ This checkpoint does not depend on P4 metrics. It verifies observable validation
 
 The SDK focused suite also covers typed 429 errors, optional Retry-After, bounded GET retry, cancellation, ordinary POST non-replay, streaming download ownership, advertised multipart capability deserialization, and part selection under changed bounds, limited part counts and extreme integer values.
 
+## P3 checkpoint
+
+```powershell
+dotnet run --project scripts/TransferVerification/TransferVerification.csproj -c Release -- E:/project_net/FSCStorage/publish/win-x64/scp.filestorage.exe --p3
+```
+
+[Thirteen passing real HTTPS scenarios](evidence/transfer-p3-checkpoint-20261202.json) repeat the P1 transfer matrix using atomic settings and add concurrent first-seen duplicate uploads, reference isolation after deleting one duplicate, external-key replacement and same-content replacement. Completed multipart sessions expose a stable public file GUID and their merged content downloads with the expected length and SHA-256.
+
+| Scenario | Configured bytes/s | P1 client payload bytes/s | P3 client payload bytes/s |
+|---|---:|---:|---:|
+| 8 MiB upload | 524,288 | 481,885 | 485,436 |
+| 8 MiB download | 524,288 | 525,791 | 525,975 |
+| 32 MiB upload | 5,242,880 | 4,950,359 | 5,167,502 |
+| Four 8 MiB uploads | 5,242,880 | 5,169,737 | 5,270,051 |
+| Four 32 MiB downloads | 10,485,760 | 10,459,336 | 10,444,269 |
+
+For the low-rate 8 MiB upload, client transport serialization finished after 15.423814 seconds, compared with 0.070958 seconds in the original buffered baseline. This supports effective backpressure but is not a direct server-consumption or physical-wire counter. The header-only rejection probe independently proves admission without receiving the rejected request body.
+
+P3 maximum sampled working set was 150,028,288 bytes, private memory 71,069,696 bytes and handle count 788. Sampling observed zero ASP.NET form-buffer bytes and zero legacy DataPath `.tmp_*` bytes. Maximum sampled TempPath/combined tracked staging was 33,292,288 bytes. A twenty-millisecond sample may miss a briefly complete staging file just before it is moved. Historical baseline/P1 temporary-file sampling omitted DataPath `.tmp_*` files, so total temporary footprint has no complete measured baseline.
+
+This run omitted the optional profiler to retain the earlier process-memory measurement conditions. Its two extra storage-commit scenarios and ordinary host activity still prevent a statistically controlled memory/performance claim. Scheduler/body counters were not queried at this checkpoint. Separate storage microbenchmarks, deterministic tests and the later operational network run cover additional accounting and allocation domains.
+
 ## Verification boundaries
 
 The recorded checkpoint establishes direct Windows Kestrel behavior over pinned HTTPS HTTP/1.1 and HTTP/2. Reverse-proxy deployment, Linux execution, Windows Service installation, MSI clean install/upgrade/uninstall, interrupted persistence publication, and final settings recovery are separate acceptance requirements. They must be reported as unverified until exercised. Counter-based deterministic scheduler tests complement the empirical network tests; client throughput alone cannot prove a strict scheduler byte-budget invariant.
 
 All test credentials, certificates, configuration and raw logs remain in the private temporary workspace printed by the harness. Only sanitized result JSON/CSV is committed. Keep raw private artifacts out of issue attachments and release bundles.
+
+## Optional runtime counter collection
+
+The harness accepts `--counters <dotnet-counters-executable>` to attach an external diagnostic collector. For this session, `dotnet-counters` 10.0.750501 was installed into a private temporary tools directory; it is not a production or solution dependency. The collector records one-second `System.Runtime` observations in `runtime-counters.json`, and records exit/completeness information separately. Exported timestamps are normalized to UTC. It observes only the initial server process; an intentional crash/restart ends that collection.
+
+Example after installing the diagnostic tool into a chosen tools directory:
+
+```powershell
+dotnet run --project scripts/TransferVerification/TransferVerification.csproj -c Release -- E:/project_net/FSCStorage/publish/win-x64/scp.filestorage.exe --verify --counters H:/Temp/admin/fsc-diagnostics/dotnet-counters.exe
+```
+
+Interpret managed allocation counters separately from live heap, committed GC memory, process private memory and working set. The allocation metric is approximate and excludes native allocations. One-second observations can miss short peaks, and collector startup leaves an initial observation gap. Historical baseline/P1 runs did not have this collector, so new managed counter results cannot establish a before/after allocation improvement. See the [official diagnostic tool reference](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-counters) and [runtime metric definitions](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/built-in-metrics-runtime).

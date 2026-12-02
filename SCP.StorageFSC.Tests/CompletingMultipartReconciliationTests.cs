@@ -1,0 +1,64 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
+using scp.filestorage.Data.Models;
+using scp.filestorage.Data.Repositories;
+using scp.filestorage.Services;
+using SCP.StorageFSC.Services;
+
+namespace SCP.StorageFSC.Tests;
+
+public sealed class CompletingMultipartReconciliationTests : IDisposable
+{
+    private readonly DurableQueueDatabase _database=new();
+
+    [Fact]
+    public async Task Startup_HealsCompletingSessionWithoutTask_AndFurtherPassesDoNotDuplicate()
+    {
+        await _database.InitializeAsync();var session=await _database.SessionAsync(MultipartUploadStatus.Completing);
+        await _database.SessionAsync(MultipartUploadStatus.Uploading);await _database.SessionAsync(MultipartUploadStatus.Completed);
+        Assert.Empty(await _database.Tasks.GetActiveAsync(TestContext.Current.CancellationToken));
+        using var provider=_database.Provider();var queue=new FileStorageBackgroundTaskQueue(provider.GetRequiredService<IServiceScopeFactory>());
+        using var service=new CompletingMultipartReconciliationService(provider.GetRequiredService<IServiceScopeFactory>(),queue,NullLogger<CompletingMultipartReconciliationService>.Instance);
+        await service.StartAsync(TestContext.Current.CancellationToken);
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(3));var task=await queue.DequeueAsync(timeout.Token);
+        Assert.Equal(FileStorageBackgroundTaskType.MergeMultipartUpload,task.Type);Assert.Equal(session.TenantId,task.TenantId);Assert.Equal(session.UploadId,task.ValueId);
+        await service.ReconcileOnceAsync(TestContext.Current.CancellationToken);await service.ReconcileOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(task.TaskId,Assert.Single(await _database.Tasks.GetActiveAsync(TestContext.Current.CancellationToken)).TaskId);
+        await NoTask(queue);await service.StopAsync(timeout.Token);
+    }
+
+    [Fact]
+    public async Task ExistingRestoredTask_PreservesOriginalIdentityWithoutDuplicateEvent()
+    {
+        await _database.InitializeAsync();var session=await _database.SessionAsync(MultipartUploadStatus.Completing);var original=FileStorageBackgroundTask.MergeMultipartUpload(session.TenantId,session.UploadId);
+        using var provider=_database.Provider();var firstQueue=new FileStorageBackgroundTaskQueue(provider.GetRequiredService<IServiceScopeFactory>());await firstQueue.QueueAsync(original,TestContext.Current.CancellationToken);
+        var restartedQueue=new FileStorageBackgroundTaskQueue(provider.GetRequiredService<IServiceScopeFactory>());await restartedQueue.RestoreActiveAsync(TestContext.Current.CancellationToken);
+        using var service=new CompletingMultipartReconciliationService(provider.GetRequiredService<IServiceScopeFactory>(),restartedQueue,NullLogger<CompletingMultipartReconciliationService>.Instance);
+        await service.ReconcileOnceAsync(TestContext.Current.CancellationToken);Assert.Equal(original.TaskId,(await restartedQueue.DequeueAsync(TestContext.Current.CancellationToken)).TaskId);await NoTask(restartedQueue);
+    }
+
+    [Fact]
+    public async Task TransientTaskPersistenceFailure_IsRetriedByNextPass()
+    {
+        await _database.InitializeAsync();var session=await _database.SessionAsync(MultipartUploadStatus.Completing);await _database.ExecuteAsync("CREATE TRIGGER reject_task BEFORE INSERT ON background_tasks BEGIN SELECT RAISE(ABORT,'injected transient failure'); END;");
+        using var provider=_database.Provider();var queue=new FileStorageBackgroundTaskQueue(provider.GetRequiredService<IServiceScopeFactory>());
+        using var service=new CompletingMultipartReconciliationService(provider.GetRequiredService<IServiceScopeFactory>(),queue,NullLogger<CompletingMultipartReconciliationService>.Instance);
+        await service.ReconcileOnceAsync(TestContext.Current.CancellationToken);Assert.Empty(await _database.Tasks.GetActiveAsync(TestContext.Current.CancellationToken));await NoTask(queue);
+        await _database.ExecuteAsync("DROP TRIGGER reject_task;");await service.ReconcileOnceAsync(TestContext.Current.CancellationToken);Assert.Equal(session.UploadId,(await queue.DequeueAsync(TestContext.Current.CancellationToken)).ValueId);Assert.Single(await _database.Tasks.GetActiveAsync(TestContext.Current.CancellationToken));
+    }
+
+    private static async Task NoTask(FileStorageBackgroundTaskQueue queue){using var timeout=new CancellationTokenSource(TimeSpan.FromMilliseconds(50));await Assert.ThrowsAnyAsync<OperationCanceledException>(()=>queue.DequeueAsync(timeout.Token).AsTask());}
+    public void Dispose()=>_database.Dispose();
+
+    private sealed class DurableQueueDatabase : IDisposable,SCP.StorageFSC.Data.IDbConnectionFactory
+    {
+        private readonly string _path=Path.Combine(Path.GetTempPath(),$"fsc-reconcile-{Guid.NewGuid():N}.db");
+        public SCP.StorageFSC.Data.Repositories.BackgroundTaskRepository Tasks=>new(this);
+        public System.Data.IDbConnection CreateConnection()=>new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_path};Pooling=False;Default Timeout=30");
+        public async Task InitializeAsync(){scp.filestorage.Data.Handlers.DapperTypeHandlers.Register();using var connection=CreateConnection();connection.Open();Assert.True(await new SCP.StorageFSC.Data.Schema.DbSchemaV1().ApplyAsync(connection,null,null,TestContext.Current.CancellationToken));}
+        public async Task<MultipartUploadSession> SessionAsync(MultipartUploadStatus status){var session=new MultipartUploadSession{UploadId=Guid.CreateVersion7(),TenantId=Guid.CreateVersion7(),OriginalFileName="recovery.bin",NormalizedFileName="recovery.bin",Extension=".bin",TotalFileSize=1,PartSize=1,TotalParts=1,Status=status,StorageProvider="Disk",TempStoragePrefix="test-owned"};await new MultipartUploadSessionRepository(this).InsertAsync(session,TestContext.Current.CancellationToken);return session;}
+        public ServiceProvider Provider()=>new ServiceCollection().AddSingleton<SCP.StorageFSC.Data.Repositories.IBackgroundTaskRepository>(Tasks).AddSingleton<IMultipartUploadSessionRepository>(new MultipartUploadSessionRepository(this)).BuildServiceProvider();
+        public async Task ExecuteAsync(string sql){using var connection=CreateConnection();await Dapper.SqlMapper.ExecuteAsync(connection,sql);}
+        public void Dispose(){Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();if(File.Exists(_path))File.Delete(_path);}
+    }
+}

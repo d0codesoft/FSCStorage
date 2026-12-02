@@ -16,5 +16,6 @@ namespace scp.filestorage.Data.Dto
         public DateTime CompletedAtUtc { get; set; }
         public MultipartUploadStatus Status { get; set; }
         public Guid? StoredFileId { get; set; }
+        public Guid? FileGuid { get; set; }
     }
 }

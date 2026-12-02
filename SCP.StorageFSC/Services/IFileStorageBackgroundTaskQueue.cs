@@ -2,6 +2,8 @@ namespace scp.filestorage.Services
 {
     public interface IFileStorageBackgroundTaskQueue
     {
+        ValueTask RestoreActiveAsync(CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
         ValueTask QueueAsync(
             FileStorageBackgroundTask task,
             CancellationToken cancellationToken = default);
