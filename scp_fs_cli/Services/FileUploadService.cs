@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp_fs_cli.Infrastructure;
 using Fsc.Client;
 using System.Diagnostics;
@@ -6,17 +11,30 @@ using System.Text;
 
 namespace scp_fs_cli.Services
 {
+    /// <summary>Selects the upload flow from server capabilities and coordinates progress, part retries and completion polling.</summary>
     public sealed class FileUploadService
     {
+        /// <summary>Delay between multipart status requests while waiting for server-side assembly.</summary>
         private static readonly TimeSpan MultipartCompletionPollDelay = TimeSpan.FromSeconds(2);
 
+        /// <summary>Factory used to obtain the configured client for each upload.</summary>
         private readonly ClientCliClientFactory _clientFactory;
 
+        /// <summary>Initializes a new instance of the FileUploadService class.</summary>
+        /// <param name="clientFactory">Factory that loads configuration and creates the file API client for an upload.</param>
         public FileUploadService(ClientCliClientFactory clientFactory)
         {
             _clientFactory = clientFactory;
         }
 
+        /// <summary>Validates the file and negotiates a single-request or multipart transfer with the server.</summary>
+        /// <param name="fileInfo">Local file to read for the upload or checksum operation.</param>
+        /// <param name="threads">Requested number of parallel part transfers.</param>
+        /// <param name="retries">Maximum number of safe retries allowed for each part request.</param>
+        /// <param name="configPath">Configuration file path, or null to use the executable's default path.</param>
+        /// <param name="category">Optional categorization value sent as multipart form metadata.</param>
+        /// <param name="externalKey">Optional tenant-specific key used by the server to identify a logical file.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         public async Task UploadAsync(
             FileInfo fileInfo,
             int threads,
@@ -52,7 +70,10 @@ namespace scp_fs_cli.Services
             }
             else
             {
-                var effectiveThreads = Math.Max(1, threads);
+                if (!string.IsNullOrWhiteSpace(category) || !string.IsNullOrWhiteSpace(externalKey))
+                    throw new ArgumentException("Multipart uploads do not support --category or --external-key. Remove these options or upload a file within the standard-upload limit.");
+
+                var effectiveThreads = threads;
                 var partSize = CalculateOptimalPartSize(fileInfo.Length, effectiveThreads, capabilities);
 
                 Console.WriteLine("Mode: multipart upload");
@@ -72,6 +93,13 @@ namespace scp_fs_cli.Services
             Console.WriteLine(result.ToDisplayString());
         }
 
+        /// <summary>Sends a standard upload and rejects an unsuccessful result before reporting completion.</summary>
+        /// <param name="client">Storage HTTP client used for this operation.</param>
+        /// <param name="fileInfo">Local file to read for the upload or checksum operation.</param>
+        /// <param name="category">Optional categorization value sent as multipart form metadata.</param>
+        /// <param name="externalKey">Optional tenant-specific key used by the server to identify a logical file.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The completed standard upload outcome for console display.</returns>
         private static async Task<UploadResult> UploadWholeFileAsync(
             FscFileStorageClient client,
             FileInfo fileInfo,
@@ -87,6 +115,8 @@ namespace scp_fs_cli.Services
                 progress.Report,
                 cancellationToken).ConfigureAwait(false);
 
+            if (!saveResult.Success || saveResult.File is null)
+                throw new InvalidOperationException($"Upload failed ({saveResult.Status}).");
             progress.Complete();
 
             return new UploadResult(
@@ -97,6 +127,14 @@ namespace scp_fs_cli.Services
                 ResponseText: saveResult.ToDisplayJson());
         }
 
+        /// <summary>Hashes the local file and opens a session before scheduling its parts.</summary>
+        /// <param name="client">Storage HTTP client used for this operation.</param>
+        /// <param name="fileInfo">Local file to read for the upload or checksum operation.</param>
+        /// <param name="threads">Requested number of parallel part transfers.</param>
+        /// <param name="partSize">Nominal part length in bytes, except for a potentially shorter final part.</param>
+        /// <param name="retries">Maximum number of safe retries allowed for each part request.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The terminal successful multipart outcome for console display.</returns>
         private static async Task<UploadResult> UploadMultipartAsync(
             FscFileStorageClient client,
             FileInfo fileInfo,
@@ -147,6 +185,16 @@ namespace scp_fs_cli.Services
                 ResponseText: statusResult.ToDisplayJson());
         }
 
+        /// <summary>Transfers numbered file slices with a bounded worker count and submits completion after all parts succeed.</summary>
+        /// <param name="client">Storage HTTP client used for this operation.</param>
+        /// <param name="fileInfo">Local file to read for the upload or checksum operation.</param>
+        /// <param name="initResult">Server response identifying the new session and its part layout.</param>
+        /// <param name="threads">Requested number of parallel part transfers.</param>
+        /// <param name="partSize">Nominal part length in bytes, except for a potentially shorter final part.</param>
+        /// <param name="retries">Maximum number of safe retries allowed for each part request.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Verified completion metadata after all parts are uploaded.</returns>
+        /// <remarks>After failure or cancellation, the coordinator attempts to abort the incomplete session before reporting the error. A completion request is issued only after every part succeeds.</remarks>
         private static async Task<MultipartUploadStatusResult> UploadPartsAsync(
             FscFileStorageClient client,
             FileInfo fileInfo,
@@ -160,22 +208,16 @@ namespace scp_fs_cli.Services
             var completedParts = 0;
             var uploadTasks = new List<Task>();
             var failures = new List<Exception>();
-            var syncRoot = new object();
             using var linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             using var uploadProgress = new ProgressReporter("Uploading", fileInfo.Length);
 
-            for (var worker = 0; worker < threads; worker++)
+            for (var worker = 0; worker < Math.Min(threads, initResult.TotalParts); worker++)
             {
                 uploadTasks.Add(Task.Run(async () =>
                 {
                     while (!linkedCancellation.IsCancellationRequested)
                     {
-                        int currentPartNumber;
-                        lock (syncRoot)
-                        {
-                            nextPartNumber++;
-                            currentPartNumber = nextPartNumber;
-                        }
+                        var currentPartNumber = Interlocked.Increment(ref nextPartNumber);
 
                         if (currentPartNumber > initResult.TotalParts)
                             break;
@@ -192,14 +234,13 @@ namespace scp_fs_cli.Services
                                 retries,
                                 linkedCancellation.Token).ConfigureAwait(false);
 
-                            int done;
-                            lock (syncRoot)
-                            {
-                                completedParts++;
-                                done = completedParts;
-                            }
+                            var done = Interlocked.Increment(ref completedParts);
 
                             Console.WriteLine($"Part {currentPartNumber}/{initResult.TotalParts} uploaded ({done}/{initResult.TotalParts}).");
+                        }
+                        catch (OperationCanceledException) when (linkedCancellation.IsCancellationRequested)
+                        {
+                            break;
                         }
                         catch (Exception ex)
                         {
@@ -210,22 +251,24 @@ namespace scp_fs_cli.Services
                             break;
                         }
                     }
-                }, cancellationToken));
+                }));
             }
 
             await Task.WhenAll(uploadTasks).ConfigureAwait(false);
 
-            if (failures.Count > 0)
+            if (failures.Count > 0 || cancellationToken.IsCancellationRequested)
             {
                 try
                 {
-                    await client.AbortMultipartAsync(initResult.UploadId, cancellationToken).ConfigureAwait(false);
+                    using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    await client.AbortMultipartAsync(initResult.UploadId, cleanup.Token).ConfigureAwait(false);
                 }
                 catch
                 {
                 }
 
-                throw new AggregateException("Multipart upload failed.", failures);
+                cancellationToken.ThrowIfCancellationRequested();
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failures[0]);
             }
 
             uploadProgress.Complete();
@@ -241,6 +284,12 @@ namespace scp_fs_cli.Services
                 cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>Polls until assembly finishes, stops on a terminal failure and honors cancellation.</summary>
+        /// <param name="client">Storage HTTP client used for this operation.</param>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="delay">Interval between status queries while waiting for completion.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The completed session snapshot.</returns>
         private static async Task<MultipartUploadStatusResult> WaitForMultipartCompletionAsync(
             FscFileStorageClient client,
             Guid uploadId,
@@ -287,6 +336,15 @@ namespace scp_fs_cli.Services
             }
         }
 
+        /// <summary>Retries a slice only when a typed overload response allows the same part to be reissued.</summary>
+        /// <param name="client">Storage HTTP client used for this operation.</param>
+        /// <param name="fileInfo">Local file to read for the upload or checksum operation.</param>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="partNumber">One-based index of the part within its multipart session.</param>
+        /// <param name="partSize">Nominal part length in bytes, except for a potentially shorter final part.</param>
+        /// <param name="onBytesRead">Callback receiving the number of payload bytes read from the local stream.</param>
+        /// <param name="retries">Maximum number of safe retries allowed for each part request.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         private static async Task UploadSinglePartWithRetryAsync(
             FscFileStorageClient client,
             FileInfo fileInfo,
@@ -328,6 +386,11 @@ namespace scp_fs_cli.Services
             }
         }
 
+        /// <summary>Hashes a local file incrementally and reports bytes consumed while reading it.</summary>
+        /// <param name="fileInfo">Local file to read for the upload or checksum operation.</param>
+        /// <param name="onBytesRead">Callback receiving the number of payload bytes read from the local stream.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The hexadecimal SHA-256 digest of the local file.</returns>
         private static async Task<string> ComputeSha256Async(FileInfo fileInfo, Action<long> onBytesRead, CancellationToken cancellationToken)
         {
             const int BufferSize = 1024 * 1024 * 4; // 4 MB
@@ -389,6 +452,11 @@ namespace scp_fs_cli.Services
             //return Convert.ToHexString(hash);
         }
 
+        /// <summary>Selects a part size constrained by server bounds, part count and desired parallelism.</summary>
+        /// <param name="fileSize">File content length in bytes.</param>
+        /// <param name="threadCount">Desired degree of parallelism used to choose the part size.</param>
+        /// <param name="capabilities">Upload policy advertised by the storage server.</param>
+        /// <returns>Selected part length in bytes.</returns>
         public static long CalculateOptimalPartSize(long fileSize, int threadCount, MultipartUploadCapabilities capabilities)
         {
             ArgumentNullException.ThrowIfNull(capabilities);
@@ -407,6 +475,12 @@ namespace scp_fs_cli.Services
         }
     }
 
+    /// <summary>Carries the user-visible outcome and wire response for either transfer mode.</summary>
+    /// <param name="Mode">Upload flow used to produce the result.</param>
+    /// <param name="FileGuid">Public file identifier used for reads and deletes after publication.</param>
+    /// <param name="UploadId">Identifier of the resumable upload session.</param>
+    /// <param name="Status">State or outcome assigned by the server to the operation.</param>
+    /// <param name="ResponseText">Serialized response body prepared for console display.</param>
     internal sealed record UploadResult(
         string Mode,
         Guid? FileGuid,
@@ -414,6 +488,8 @@ namespace scp_fs_cli.Services
         string? Status,
         string ResponseText)
     {
+        /// <summary>Formats transfer identifiers, state and response data for standard output.</summary>
+        /// <returns>Multiline message containing the transfer outcome.</returns>
         public string ToDisplayString()
         {
             var builder = new StringBuilder();
@@ -430,15 +506,25 @@ namespace scp_fs_cli.Services
         }
     }
 
+    /// <summary>Samples byte counts while an upload or checksum computation is running.</summary>
     internal sealed class ProgressReporter : IDisposable
     {
+        /// <summary>Operation label displayed beside progress counters.</summary>
         private readonly string _label;
+        /// <summary>Target byte count used to calculate the displayed fraction.</summary>
         private readonly long _totalBytes;
+        /// <summary>Elapsed-time measurement used to estimate throughput.</summary>
         private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
+        /// <summary>Timer that requests progress rendering during the operation.</summary>
         private readonly Timer _timer;
+        /// <summary>Accumulated byte count updated by transfer workers.</summary>
         private long _completedBytes;
+        /// <summary>Width used to clear a prior console progress line.</summary>
         private int _printed;
 
+        /// <summary>Initializes a new instance of the ProgressReporter class.</summary>
+        /// <param name="label">Operation name shown beside the progress figures.</param>
+        /// <param name="totalBytes">Target total bytes expected to be processed.</param>
         public ProgressReporter(string label, long totalBytes)
         {
             _label = label;
@@ -446,11 +532,14 @@ namespace scp_fs_cli.Services
             _timer = new Timer(_ => PrintProgress(), null, TimeSpan.Zero, TimeSpan.FromMilliseconds(500));
         }
 
+        /// <summary>Adds bytes read by transfer workers to the current progress total.</summary>
+        /// <param name="bytes">File bytes to upload or byte count to format, according to the operation.</param>
         public void Report(long bytes)
         {
             Interlocked.Add(ref _completedBytes, bytes);
         }
 
+        /// <summary>Renders the completed progress line and moves to the next console line.</summary>
         public void Complete()
         {
             _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -459,11 +548,14 @@ namespace scp_fs_cli.Services
             PrintProgress(final: true);
         }
 
+        /// <summary>Stops periodic progress updates by disposing the timer.</summary>
         public void Dispose()
         {
             _timer.Dispose();
         }
 
+        /// <summary>Renders estimated progress, speed and time remaining from the current counters.</summary>
+        /// <param name="final">Whether this progress line should use the completed display format.</param>
         private void PrintProgress(bool final = false)
         {
             var completed = Math.Min(Interlocked.Read(ref _completedBytes), _totalBytes);
@@ -485,6 +577,9 @@ namespace scp_fs_cli.Services
             }
         }
 
+        /// <summary>Formats the estimated remaining duration for the progress line.</summary>
+        /// <param name="value">Estimated remaining duration to format.</param>
+        /// <returns>Compact duration used in the progress line.</returns>
         private static string FormatEta(TimeSpan value)
         {
             if (value.TotalHours >= 1)

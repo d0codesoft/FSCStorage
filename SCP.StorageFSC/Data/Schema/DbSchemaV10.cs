@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using System.Data;
 
@@ -6,10 +11,25 @@ namespace SCP.StorageFSC.Data.Schema;
 /// <summary>Repair the historical multipart registration gap without replacing stored content or identifiers.</summary>
 public sealed class DbSchemaV10 : DbSchemaBase
 {
+    /// <inheritdoc />
     public override int CurrentSchemaVersion => 10;
+    /// <inheritdoc />
     public override string Name => "Link completed multipart content to tenants and repair reference counts";
+    /// <summary>
+    /// Gets an empty SQL batch because this migration runs its repair in the overridden application method.
+    /// </summary>
     protected override string Sql => string.Empty;
 
+    /// <summary>
+    /// Backfills missing tenant links for completed uploads, validates existing links, and recalculates stored reference counts and usage.
+    /// </summary>
+    /// <param name="connection">Database connection used for the schema operation.</param>
+    /// <param name="transaction">Existing migration transaction, or null to start and own one.</param>
+    /// <param name="logger">Optional logger for repair totals and migration failures.</param>
+    /// <param name="cancellationToken">Token used to cancel the operation.</param>
+    /// <returns>True when the repair completes. False if a caught failure requires transaction rollback.</returns>
+    /// <remarks>Completed sessions without a tenant or undeleted backing object are skipped. Matching inactive links are preserved.</remarks>
+    /// <exception cref="OperationCanceledException">The operation is canceled.</exception>
     public override async Task<bool> ApplyAsync(IDbConnection connection, IDbTransaction? transaction, ILogger? logger,
         CancellationToken cancellationToken = default)
     {
@@ -80,22 +100,64 @@ public sealed class DbSchemaV10 : DbSchemaBase
         }
     }
 
+    /// <summary>
+    /// Projects the completed upload and backing object fields used to validate and create its tenant link.
+    /// </summary>
     private sealed class CompletedSession
     {
+        /// <summary>
+        /// Gets or initializes the upload identifier reused for the repaired file link.
+        /// </summary>
         public Guid UploadId { get; init; }
+        /// <summary>
+        /// Gets or initializes the internal identifier of the tenant that owns the upload.
+        /// </summary>
         public Guid TenantId { get; init; }
+        /// <summary>
+        /// Gets or initializes the identifier of the registered backing object.
+        /// </summary>
         public Guid StoredFileId { get; init; }
+        /// <summary>
+        /// Gets or initializes the original filename assigned to the tenant link.
+        /// </summary>
         public string FileName { get; init; } = string.Empty;
+        /// <summary>
+        /// Gets or initializes the session creation time used when completion time is missing.
+        /// </summary>
         public DateTime CreatedUtc { get; init; }
+        /// <summary>
+        /// Gets or initializes the recorded UTC completion time used for the backfilled file link.
+        /// </summary>
         public DateTime? CompletedUtc { get; init; }
+        /// <summary>
+        /// Gets or initializes the session's recorded total size in bytes.
+        /// </summary>
         public long ExpectedSize { get; init; }
+        /// <summary>
+        /// Gets or initializes the registered backing object size in bytes.
+        /// </summary>
         public long StoredSize { get; init; }
+        /// <summary>
+        /// Gets or initializes the session's final digest, or null when no digest was recorded.
+        /// </summary>
         public string? ExpectedSha256 { get; init; }
+        /// <summary>
+        /// Gets or initializes the digest recorded on the backing object.
+        /// </summary>
         public string StoredSha256 { get; init; } = string.Empty;
     }
+    /// <summary>
+    /// Projects the owner and underlying object of a link already identified by the upload GUID.
+    /// </summary>
     private sealed class ExistingLink
     {
+        /// <summary>
+        /// Gets or initializes the existing file link's tenant identifier.
+        /// </summary>
         public Guid TenantId { get; init; }
+        /// <summary>
+        /// Gets or initializes the existing file link's backing object identifier.
+        /// </summary>
         public Guid StoredFileId { get; init; }
     }
 }

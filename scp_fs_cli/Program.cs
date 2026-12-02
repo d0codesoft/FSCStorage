@@ -1,6 +1,12 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp_fs_cli;
 using scp_fs_cli.Operations;
 using Microsoft.Extensions.Hosting;
+using Fsc.Client;
 using System.Reflection;
 
 const string AppName = "scp_fs_cli";
@@ -11,11 +17,11 @@ var version = Assembly.GetExecutingAssembly()
     ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString()
     ?? "unknown";
 
-var bootstrapBuilder = Host.CreateApplicationBuilder(args);
-bootstrapBuilder.Services.AddUnitOperationsFromEntryAssembly();
+var builder = Host.CreateApplicationBuilder();
+builder.Services.AddUnitOperations();
 
-using var bootstrapHost = bootstrapBuilder.Build();
-var managerOperation = bootstrapHost.Services.BuildManagerOperation();
+using var host = builder.Build();
+var managerOperation = host.Services.BuildManagerOperation();
 
 if (args.Length == 0 || args.Contains("-?") || args.Contains("-h") || args.Contains("--help"))
 {
@@ -38,9 +44,7 @@ if (!managerOperation.TryGet(operationKey, out var operation) || operation is nu
     return;
 }
 
-var finalBuilder = Host.CreateApplicationBuilder(args);
-finalBuilder.Services.AddUnitOperationsFromEntryAssembly();
-operation.ConfigureServices(finalBuilder);
-
-using var host = finalBuilder.Build();
-Environment.ExitCode = await operation.ExecuteAsync(host.Services, args[1..]).ConfigureAwait(false);
+Environment.ExitCode = await CliExecution.RunAsync(async cancellationToken =>
+{
+    return await operation.ExecuteAsync(host.Services, args[1..], cancellationToken).ConfigureAwait(false);
+});

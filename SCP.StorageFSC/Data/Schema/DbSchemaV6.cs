@@ -1,11 +1,24 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace SCP.StorageFSC.Data.Schema
 {
+    /// <summary>
+    /// Introduces the persistent key-value store for server settings.
+    /// </summary>
     public sealed class DbSchemaV6 : DbSchemaBase
     {
+        /// <inheritdoc />
         public override int CurrentSchemaVersion => 6;
 
+        /// <inheritdoc />
         public override string Name => "Add system settings";
 
+        /// <summary>
+        /// Gets the migration SQL. DDL for the system settings table and setting name index.
+        /// </summary>
         protected override string Sql => """
             CREATE TABLE IF NOT EXISTS system_settings
             (

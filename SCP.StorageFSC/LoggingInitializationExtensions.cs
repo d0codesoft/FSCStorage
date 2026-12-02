@@ -1,10 +1,20 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Serilog;
 using Serilog.Core;
 
 namespace SCP.StorageFSC;
 
+/// <summary>Initializes application directories and configures startup and host logging.</summary>
 public static class LoggingInitializationExtensions
 {
+    /// <summary>Registers Serilog logging with a runtime level switch, console output and daily rolling files.</summary>
+    /// <param name="builder">Web host builder to initialize during application startup.</param>
+    /// <param name="applicationPaths">Resolved server directories used to initialize paths and log destinations.</param>
+    /// <returns>The builder configured with the application's logging pipeline.</returns>
     public static WebApplicationBuilder InitializeLogging(this WebApplicationBuilder builder, ApplicationPaths applicationPaths)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -41,6 +51,10 @@ public static class LoggingInitializationExtensions
         return builder;
     }
 
+    /// <summary>Creates the base, logs and data directories and records startup failures.</summary>
+    /// <param name="builder">Web host builder to initialize during application startup.</param>
+    /// <param name="applicationPaths">Resolved server directories used to initialize paths and log destinations.</param>
+    /// <returns>The builder after required data folders are available.</returns>
     public static WebApplicationBuilder InitializeDataFolder(this WebApplicationBuilder builder, ApplicationPaths applicationPaths)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -63,6 +77,9 @@ public static class LoggingInitializationExtensions
         return builder;
     }
 
+    /// <summary>Creates a short-lived logger that retains console output if the startup file sink cannot be configured.</summary>
+    /// <param name="applicationPaths">Resolved server directories used to initialize paths and log destinations.</param>
+    /// <returns>A startup logger owned and disposed by the caller.</returns>
     private static Serilog.Core.Logger CreateStartupLogger(ApplicationPaths applicationPaths)
     {
         var loggerConfiguration = new LoggerConfiguration()

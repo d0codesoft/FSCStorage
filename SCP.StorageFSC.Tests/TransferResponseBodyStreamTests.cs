@@ -1,11 +1,22 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using SCP.StorageFSC.Services;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises bandwidth reservations, download lease release, and metrics for writing response bodies.
+/// </summary>
 public sealed class TransferResponseBodyStreamTests
 {
+    /// <summary>
+    /// Verifies that response writes wait for a grant and that only written bytes count as transferred.
+    /// </summary>
     [Fact]
     public async Task Write_WaitsBeforeTouchingResponseAndCountsOnlySuccessfulBodyBytes()
     {
@@ -24,6 +35,9 @@ public sealed class TransferResponseBodyStreamTests
         Assert.Equal(0, limiter.GetSnapshot().Download.OutstandingReservations);
     }
 
+    /// <summary>
+    /// Verifies that canceling a waiting write leaves no response content or queued byte request.
+    /// </summary>
     [Fact]
     public async Task CancelledWrite_DoesNotProduceBodyOrLeakWaiter()
     {
@@ -39,6 +53,9 @@ public sealed class TransferResponseBodyStreamTests
         Assert.Equal(0, limiter.GetSnapshot().Download.WaitingOperations);
     }
 
+    /// <summary>
+    /// Verifies that denied download admission sends no file response headers and closes the preopened file.
+    /// </summary>
     [Fact]
     public async Task DownloadRejection_PrecedesHeadersAndClosesOpenedFile()
     {
@@ -56,6 +73,9 @@ public sealed class TransferResponseBodyStreamTests
         Assert.Equal(1, limiter.GetSnapshot().Download.ActiveTransfers);
     }
 
+    /// <summary>
+    /// Verifies that a failed response write settles the byte grant and leaves no reservation outstanding.
+    /// </summary>
     [Fact]
     public async Task FailedResponseWrite_ChargesReservationAndLeavesNoOutstandingGrant()
     {
@@ -69,8 +89,17 @@ public sealed class TransferResponseBodyStreamTests
         Assert.Equal(0, snapshot.OutstandingReservations);
     }
 
+    /// <summary>
+    /// Simulates an exception when the response body is written.
+    /// </summary>
     private sealed class FailingResponse : MemoryStream
     {
+        /// <summary>
+        /// Fails the response-body write to simulate a transport failure.
+        /// </summary>
+        /// <param name="buffer">Response bytes supplied by the caller and discarded by the failing stream.</param>
+        /// <param name="cancellationToken">Token supplied by the caller and unused by the failing stream.</param>
+        /// <exception cref="IOException">Reported by the returned operation for every write.</exception>
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
             ValueTask.FromException(new IOException("Simulated transport failure."));
     }

@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using SCP.StorageFSC.Data.Models;
@@ -6,15 +11,26 @@ using SCP.StorageFSC.Services;
 
 namespace SCP.StorageFSC.Data.Repositories
 {
+    /// <summary>
+    /// Stores SQLite settings and advances the managed configuration revision in the same transaction as snapshot changes.
+    /// </summary>
     public sealed class SystemSettingRepository : ISystemSettingRepository
     {
+        /// <summary>
+        /// Factory used to create connections for settings reads and writes.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the system settings repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying the SQLite database connections used by the repository.</param>
         public SystemSettingRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<SystemSettingsSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
         {
             try
@@ -34,6 +50,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<SystemSettingsSnapshot> SaveSnapshotAsync(long expectedRevision, IReadOnlyList<SystemSetting> settings,
             CancellationToken cancellationToken = default)
         {
@@ -67,6 +84,13 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Inserts missing managed defaults and advances the revision when any are inserted.
+        /// </summary>
+        /// <param name="connection">Open database connection executing the snapshot operation.</param>
+        /// <param name="transaction">Active transaction that keeps the operation consistent with the revision.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <exception cref="InvalidOperationException">The managed revision is missing or cannot be incremented.</exception>
         private static async Task EnsureDefaultsAsync(IDbConnection connection, IDbTransaction transaction, CancellationToken cancellationToken)
         {
             var inserted = 0;
@@ -81,6 +105,13 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Reads the revision row and settings together under the caller's transaction.
+        /// </summary>
+        /// <param name="connection">Open database connection executing the snapshot operation.</param>
+        /// <param name="transaction">Active transaction that keeps the operation consistent with the revision.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Current revision and settings ordered by name.</returns>
         private static async Task<SystemSettingsSnapshot> ReadSnapshotAsync(IDbConnection connection, IDbTransaction transaction, CancellationToken cancellationToken)
         {
             using var results = await connection.QueryMultipleAsync(new CommandDefinition(
@@ -90,6 +121,15 @@ namespace SCP.StorageFSC.Data.Repositories
             return new(revision, (await results.ReadAsync<SystemSetting>()).AsList());
         }
 
+        /// <summary>
+        /// Persists one managed setting as part of a snapshot operation, optionally keeping existing values.
+        /// </summary>
+        /// <param name="connection">Open database connection executing the snapshot operation.</param>
+        /// <param name="transaction">Active transaction for the settings operation, or null to execute outside an explicit transaction.</param>
+        /// <param name="setting">Setting to insert or update.</param>
+        /// <param name="insertOnly">Whether to fill a missing value without overwriting an existing setting.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Number of setting rows written.</returns>
         private static Task<int> UpsertCoreAsync(IDbConnection connection, IDbTransaction? transaction, SystemSetting setting,
             bool insertOnly, CancellationToken cancellationToken)
         {
@@ -108,6 +148,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }, transaction, cancellationToken: cancellationToken));
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<SystemSetting>> GetAllAsync(CancellationToken cancellationToken = default)
         {
             const string sql = SelectBaseSql + """
@@ -138,6 +179,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<SystemSetting?> GetByNameAsync(
             string name,
             CancellationToken cancellationToken = default)
@@ -170,6 +212,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task UpsertAsync(SystemSetting setting, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(setting);
@@ -237,6 +280,9 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Base SQL projection mapping persisted setting rows into the settings model.
+        /// </summary>
         private const string SelectBaseSql = """
             SELECT
                 id AS Id,

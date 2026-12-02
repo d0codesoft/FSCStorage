@@ -1,15 +1,27 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Runtime.InteropServices;
 
 namespace SCP.StorageFSC.Services;
 
+/// <summary>Reports available bytes for the filesystem containing a configured directory.</summary>
 public interface IStorageFreeSpaceProbe
 {
+    /// <summary>Queries available space for the filesystem serving the specified directory.</summary>
+    /// <param name="path">Configured directory to probe.</param>
+    /// <returns>Available bytes, or null if the result is unavailable.</returns>
     long? GetAvailableBytes(string path);
 }
 
 /// <summary>Queries the filesystem containing the configured directory, including mounted subdirectories.</summary>
 public sealed class StorageFreeSpaceProbe : IStorageFreeSpaceProbe
 {
+    /// <summary>Resolves the filesystem for a directory without reducing nested mounts to their drive root.</summary>
+    /// <param name="path">Directory whose filesystem should be queried.</param>
+    /// <returns>Bytes available to the caller, or null when the directory or space information is unavailable.</returns>
     public long? GetAvailableBytes(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
@@ -35,6 +47,12 @@ public sealed class StorageFreeSpaceProbe : IStorageFreeSpaceProbe
         }
     }
 
+    /// <summary>Queries disk space for a directory through the Windows filesystem API.</summary>
+    /// <param name="directory">Directory path with a trailing separator.</param>
+    /// <param name="availableToCaller">Bytes available to the calling user, accounting for quotas.</param>
+    /// <param name="totalBytes">Total bytes reported for the caller.</param>
+    /// <param name="totalFreeBytes">Total free bytes on the volume.</param>
+    /// <returns>True if the Windows query succeeds.</returns>
     [DllImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetDiskFreeSpaceEx(string directory, out ulong availableToCaller, out ulong totalBytes, out ulong totalFreeBytes);

@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using SCP.StorageFSC.Data.Models;
 
 namespace scp.filestorage.Data.Models
@@ -7,6 +12,9 @@ namespace scp.filestorage.Data.Models
     /// </summary>
     public sealed class UserTwoFactorMethod : EntityBase
     {
+        /// <summary>
+        /// Gets or sets the most recently accepted TOTP time step, or null before any recorded use.
+        /// </summary>
         public long? LastUsedTimeStep { get; set; }
 
         /// <summary>

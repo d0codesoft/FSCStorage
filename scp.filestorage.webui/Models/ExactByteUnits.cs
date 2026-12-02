@@ -1,12 +1,23 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Globalization;
 using System.Numerics;
 
 namespace scp.filestorage.webui.Models;
 
-public enum ByteDisplayUnit { Bytes, KiB, MiB, GiB }
+/// <summary>Selects the binary unit used to display or enter an exact byte count.</summary>
+public enum ByteDisplayUnit { /** <summary>Counts individual bytes without a scale factor.</summary> */ Bytes, /** <summary>Represents groups of 1,024 bytes.</summary> */ KiB, /** <summary>Represents groups of 1,048,576 bytes.</summary> */ MiB, /** <summary>Represents groups of 1,073,741,824 bytes.</summary> */ GiB }
 
+/// <summary>Converts between an integer byte count and human-entered binary-unit text without rounding.</summary>
 public static class ExactByteUnits
 {
+    /// <summary>Formats an exact byte count in the selected binary unit.</summary>
+    /// <param name="bytes">Whole-byte value to express in the selected unit.</param>
+    /// <param name="unit">Binary display scale used to convert the byte count.</param>
+    /// <returns>Invariant numeric text representing the exact byte count in the selected unit.</returns>
     public static string Format(long bytes, ByteDisplayUnit unit)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
@@ -25,6 +36,14 @@ public static class ExactByteUnits
         return result + "." + fraction;
     }
 
+    /// <summary>Parses invariant numeric input and rejects values that cannot represent a whole byte within the range.</summary>
+    /// <param name="text">User-entered invariant numeric text or configured duration, as applicable.</param>
+    /// <param name="unit">Binary display scale used to convert the byte count.</param>
+    /// <param name="minimum">Inclusive permitted lower bound for the byte count.</param>
+    /// <param name="maximum">Inclusive permitted upper bound for the byte count.</param>
+    /// <param name="bytes">Parsed whole-byte count when validation succeeds.</param>
+    /// <param name="error">Validation explanation when the supplied text is rejected.</param>
+    /// <returns>True when the input is an exact byte count inside the permitted bounds.</returns>
     public static bool TryParse(string? text, ByteDisplayUnit unit, long minimum, long maximum, out long bytes, out string? error)
     {
         bytes = 0;
@@ -55,7 +74,13 @@ public static class ExactByteUnits
         return true;
     }
 
+    /// <summary>Returns the short label for the selected byte unit.</summary>
+    /// <param name="unit">Binary display scale used to convert the byte count.</param>
+    /// <returns>Short display label identifying the measurement unit.</returns>
     public static string Label(ByteDisplayUnit unit) => unit == ByteDisplayUnit.Bytes ? "B" : unit.ToString();
+    /// <summary>Returns the byte multiplier for the selected binary unit.</summary>
+    /// <param name="unit">Binary display scale used to convert the byte count.</param>
+    /// <returns>Number of bytes represented by one unit.</returns>
     private static long Factor(ByteDisplayUnit unit) => unit switch
     {
         ByteDisplayUnit.Bytes => 1,
@@ -69,13 +94,23 @@ public static class ExactByteUnits
 /// <summary>Display changes preserve the canonical integer; invalid text remains visible until corrected.</summary>
 public sealed class ExactByteEditor
 {
+    /// <summary>Gets or sets the parsed whole-byte value retained by the editor.</summary>
     public long Bytes { get; private set; }
+    /// <summary>Gets or sets the user's editable representation in the selected display unit.</summary>
     public string Text { get; private set; } = string.Empty;
+    /// <summary>Gets or sets the binary scale used to display and interpret the editor text.</summary>
     public ByteDisplayUnit Unit { get; private set; } = ByteDisplayUnit.MiB;
+    /// <summary>Gets or sets the validation message for the current input, when invalid.</summary>
     public string? Error { get; private set; }
+    /// <summary>Inclusive lower limit for the editor's byte count.</summary>
     private long _minimum;
+    /// <summary>Inclusive upper limit for the editor's byte count.</summary>
     private long _maximum;
 
+    /// <summary>Loads a byte count and bounds before formatting the current editor value.</summary>
+    /// <param name="bytes">Whole-byte value to load into the editor.</param>
+    /// <param name="minimum">Inclusive permitted lower bound for the byte count.</param>
+    /// <param name="maximum">Inclusive permitted upper bound for the byte count.</param>
     public void Load(long bytes, long minimum, long maximum)
     {
         Bytes = bytes;
@@ -85,12 +120,18 @@ public sealed class ExactByteEditor
         Validate();
     }
 
+    /// <summary>Evaluates edited text in the currently selected unit.</summary>
+    /// <param name="text">User-entered invariant numeric text or configured duration, as applicable.</param>
+    /// <returns>True when the edited text yields an accepted byte count.</returns>
     public bool SetText(string text)
     {
         Text = text;
         return Validate();
     }
 
+    /// <summary>Changes the display unit without rounding the stored byte count.</summary>
+    /// <param name="unit">Binary display scale used to convert the byte count.</param>
+    /// <returns>True when the editor can change units while preserving the byte count.</returns>
     public bool SetUnit(ByteDisplayUnit unit)
     {
         if (!Validate()) return false;
@@ -99,6 +140,10 @@ public sealed class ExactByteEditor
         return true;
     }
 
+    /// <summary>Checks the current input against the supplied bounds and records any error.</summary>
+    /// <param name="minimum">Inclusive permitted lower bound for the byte count.</param>
+    /// <param name="maximum">Inclusive permitted upper bound for the byte count.</param>
+    /// <returns>True when the current text passes the new bounds.</returns>
     public bool Validate(long? minimum = null, long? maximum = null)
     {
         _minimum = minimum ?? _minimum;

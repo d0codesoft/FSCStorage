@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Data.Models;
 using scp.filestorage.Data.Repositories;
 using SCP.StorageFSC.Data.Models;
@@ -5,26 +10,92 @@ using System.Security.Cryptography;
 
 namespace scp.filestorage.Services.Auth
 {
+    /// <summary>
+    /// Coordinates password authentication, persisted login challenges, and second-factor verification.
+    /// </summary>
     public sealed class AuthenticationService : IAuthenticationService
     {
+        /// <summary>
+        /// Failed password attempts allowed before the repository applies lockout.
+        /// </summary>
         private const int MaxFailedPasswordAttempts = 5;
+        /// <summary>
+        /// Duration of a lockout triggered by failed password attempts.
+        /// </summary>
         private static readonly TimeSpan UserLockoutDuration = TimeSpan.FromMinutes(15);
+        /// <summary>
+        /// Validity period of a login challenge before the second factor must be verified.
+        /// </summary>
         private static readonly TimeSpan LoginChallengeLifetime = TimeSpan.FromMinutes(5);
+        /// <summary>
+        /// Validity period of an issued email or SMS verification code.
+        /// </summary>
         private static readonly TimeSpan TwoFactorCodeLifetime = TimeSpan.FromMinutes(5);
 
+        /// <summary>
+        /// Repository for account identity, state, and changes to authentication status.
+        /// </summary>
         private readonly IUserRepository _userRepository;
+        /// <summary>
+        /// Repository for enrolled factors and used authenticator time steps.
+        /// </summary>
         private readonly IUserTwoFactorMethodRepository _twoFactorMethodRepository;
+        /// <summary>
+        /// Repository for challenge state and attempt tracking for delivered codes.
+        /// </summary>
         private readonly IUserTwoFactorChallengeRepository _twoFactorChallengeRepository;
+        /// <summary>
+        /// Repository for pending password-verified sign-in challenges.
+        /// </summary>
         private readonly IUserLoginChallengeRepository _loginChallengeRepository;
+        /// <summary>
+        /// Repository for hashed single-use recovery codes.
+        /// </summary>
         private readonly IUserRecoveryCodeRepository _recoveryCodeRepository;
+        /// <summary>
+        /// Repository for assigned account roles.
+        /// </summary>
         private readonly IUserRoleRepository _userRoleRepository;
+        /// <summary>
+        /// Service that verifies submitted passwords and hashes replacements.
+        /// </summary>
         private readonly IPasswordHashService _passwordHashService;
+        /// <summary>
+        /// Service that hashes one-time codes and login challenge tokens.
+        /// </summary>
         private readonly IAuthenticationHashService _hashService;
+        /// <summary>
+        /// Protector for persisted authenticator enrollment secrets.
+        /// </summary>
         private readonly IAuthenticationSecretProtector _secretProtector;
+        /// <summary>
+        /// Service that makes and verifies time-based authenticator codes.
+        /// </summary>
         private readonly ITotpService _totpService;
+        /// <summary>
+        /// Sender for email or SMS verification codes.
+        /// </summary>
         private readonly IOneTimeCodeSender _oneTimeCodeSender;
+        /// <summary>
+        /// Encoder that renders an authenticator provisioning URI as a QR code.
+        /// </summary>
         private readonly IQrCodeService _qrCodeService;
 
+        /// <summary>
+        /// Initializes a new instance of the account authentication service.
+        /// </summary>
+        /// <param name="userRepository">Repository for account identity, state, and changes to authentication status.</param>
+        /// <param name="twoFactorMethodRepository">Repository for enrolled factors and used authenticator time steps.</param>
+        /// <param name="twoFactorChallengeRepository">Repository for challenge state and attempt tracking for delivered codes.</param>
+        /// <param name="loginChallengeRepository">Repository for pending password-verified sign-in challenges.</param>
+        /// <param name="recoveryCodeRepository">Repository for hashed single-use recovery codes.</param>
+        /// <param name="userRoleRepository">Repository for assigned account roles.</param>
+        /// <param name="passwordHashService">Service that verifies submitted passwords and hashes replacements.</param>
+        /// <param name="hashService">Service that hashes one-time codes and login challenge tokens.</param>
+        /// <param name="secretProtector">Protector for persisted authenticator enrollment secrets.</param>
+        /// <param name="totpService">Service that makes and verifies time-based authenticator codes.</param>
+        /// <param name="oneTimeCodeSender">Sender for email or SMS verification codes.</param>
+        /// <param name="qrCodeService">Encoder that renders an authenticator provisioning URI as a QR code.</param>
         public AuthenticationService(
             IUserRepository userRepository,
             IUserTwoFactorMethodRepository twoFactorMethodRepository,
@@ -53,6 +124,7 @@ namespace scp.filestorage.Services.Auth
             _qrCodeService = qrCodeService;
         }
 
+        /// <inheritdoc />
         public async Task<LoginResult> LoginAsync(
             LoginRequest request,
             CancellationToken cancellationToken = default)
@@ -247,6 +319,7 @@ namespace scp.filestorage.Services.Auth
             };
         }
 
+        /// <inheritdoc />
         public async Task<VerifyTwoFactorResult> VerifyTwoFactorAsync(
             VerifyTwoFactorRequest request,
             CancellationToken cancellationToken = default)
@@ -380,6 +453,7 @@ namespace scp.filestorage.Services.Auth
             };
         }
 
+        /// <inheritdoc />
         public async Task<VerifyTwoFactorResult> VerifyRecoveryCodeAsync(
             VerifyTwoFactorRequest request,
             CancellationToken cancellationToken = default)
@@ -487,6 +561,7 @@ namespace scp.filestorage.Services.Auth
             };
         }
 
+        /// <inheritdoc />
         public async Task<AuthenticatorSetupResult> BeginEnableAuthenticatorAsync(
             Guid userId,
             string issuer,
@@ -565,6 +640,7 @@ namespace scp.filestorage.Services.Auth
             };
         }
 
+        /// <inheritdoc />
         public async Task<TwoFactorSetupStatus> ConfirmEnableAuthenticatorAsync(
             Guid userId,
             string code,
@@ -598,6 +674,7 @@ namespace scp.filestorage.Services.Auth
                 : TwoFactorSetupStatus.SecurityStateChanged;
         }
 
+        /// <inheritdoc />
         public async Task<bool> DisableTwoFactorAsync(
             Guid userId,
             CancellationToken cancellationToken = default)
@@ -611,6 +688,7 @@ namespace scp.filestorage.Services.Auth
                 user.Id, user.SecurityStamp, Guid.NewGuid().ToString("N"), cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> LockUserAsync(
             Guid userId,
             DateTime lockedUntilUtc,
@@ -625,6 +703,7 @@ namespace scp.filestorage.Services.Auth
                 true, lockedUntilUtc, Guid.NewGuid().ToString("N"), cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> UnlockUserAsync(
             Guid userId,
             CancellationToken cancellationToken = default)
@@ -638,6 +717,7 @@ namespace scp.filestorage.Services.Auth
                 false, null, Guid.NewGuid().ToString("N"), cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> ChangePasswordAsync(
             Guid userId,
             string currentPassword,
@@ -657,6 +737,7 @@ namespace scp.filestorage.Services.Auth
                 passwordHash, Guid.NewGuid().ToString("N"), cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<IReadOnlyList<Role>> GetUserRolesAsync(
             Guid userId,
             CancellationToken cancellationToken = default)
@@ -664,6 +745,12 @@ namespace scp.filestorage.Services.Auth
             return _userRoleRepository.GetRolesByUserIdAsync(userId, cancellationToken);
         }
 
+        /// <summary>
+        /// Looks up an account by normalized email when the identifier contains an at sign, or by normalized user name otherwise.
+        /// </summary>
+        /// <param name="login">Submitted email address or user name.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The matching account, or null when lookup fails.</returns>
         private async Task<User?> FindUserByLoginAsync(
             string login,
             CancellationToken cancellationToken)
@@ -682,6 +769,11 @@ namespace scp.filestorage.Services.Auth
                 cancellationToken);
         }
 
+        /// <summary>
+        /// Checks whether an account is active and free from a current lockout before password authentication.
+        /// </summary>
+        /// <param name="user">Account and its current authentication state.</param>
+        /// <returns>The account eligibility status for password authentication.</returns>
         private static AuthLoginStatus ValidateUserState(User user)
         {
             if (!user.IsActive)
@@ -699,6 +791,11 @@ namespace scp.filestorage.Services.Auth
             return AuthLoginStatus.Success;
         }
 
+        /// <summary>
+        /// Checks whether the account can continue the second-factor step.
+        /// </summary>
+        /// <param name="user">Account and its current authentication state.</param>
+        /// <returns>Success for an active and unlocked account, or the relevant account rejection status.</returns>
         private static TwoFactorVerifyStatus ValidateUserForTwoFactor(User user)
         {
             if (!user.IsActive)
@@ -710,6 +807,12 @@ namespace scp.filestorage.Services.Auth
             return TwoFactorVerifyStatus.Success;
         }
 
+        /// <summary>
+        /// Records a failed password attempt against the current security stamp and supplies the account lockout policy.
+        /// </summary>
+        /// <param name="user">Account and its current authentication state.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True if the repository applied the attempt to the current account state. Otherwise, false.</returns>
         private Task<bool> RegisterFailedPasswordAttemptAsync(
             User user,
             CancellationToken cancellationToken)
@@ -717,6 +820,13 @@ namespace scp.filestorage.Services.Auth
             return _userRepository.RecordPasswordFailureAsync(user.Id, user.SecurityStamp, MaxFailedPasswordAttempts, DateTime.UtcNow.Add(UserLockoutDuration), cancellationToken);
         }
 
+        /// <summary>
+        /// Records successful password verification and completes sign-in only if no factor or password change remains pending.
+        /// </summary>
+        /// <param name="user">Account and its current authentication state.</param>
+        /// <param name="ipAddress">Client IP address to record, or null when unavailable.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True if the repository accepted the update against the current security stamp. Otherwise, false.</returns>
         private Task<bool> RegisterSuccessfulPasswordAttemptAsync(
             User user,
             string? ipAddress,
@@ -727,6 +837,12 @@ namespace scp.filestorage.Services.Auth
             return _userRepository.RecordAuthenticationSuccessAsync(user.Id, user.SecurityStamp, completeLogin, false, ipAddress, cancellationToken);
         }
 
+        /// <summary>
+        /// Selects a usable second factor, trying the default, then the user preference, then the first usable enrollment.
+        /// </summary>
+        /// <param name="user">Account and its current authentication state.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The chosen second factor, or null when no usable enrollment exists.</returns>
         private async Task<UserTwoFactorMethod?> ResolveTwoFactorMethodAsync(
             User user,
             CancellationToken cancellationToken)
@@ -753,6 +869,11 @@ namespace scp.filestorage.Services.Auth
             return methods.FirstOrDefault(IsMethodUsable);
         }
 
+        /// <summary>
+        /// Checks whether an enrollment is enabled, confirmed, and outside an active lockout.
+        /// </summary>
+        /// <param name="method">Candidate second-factor enrollment, or null when no enrollment exists.</param>
+        /// <returns>True if the enrollment can be used for verification. Otherwise, false.</returns>
         private static bool IsMethodUsable(UserTwoFactorMethod? method)
         {
             if (method is null)
@@ -767,6 +888,13 @@ namespace scp.filestorage.Services.Auth
             return true;
         }
 
+        /// <summary>
+        /// Verifies the authenticator code and atomically records the matched time step to prevent reuse.
+        /// </summary>
+        /// <param name="userId">Internal identifier of the user account.</param>
+        /// <param name="code">Submitted authenticator code.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True if the code matches and its time step was accepted. Otherwise, false.</returns>
         private async Task<bool> VerifyAuthenticatorCodeAsync(
             Guid userId,
             string code,
@@ -794,6 +922,14 @@ namespace scp.filestorage.Services.Auth
             return false;
         }
 
+        /// <summary>
+        /// Checks a pending one-time code with fixed-time hash comparison and updates the challenge on expiry, failure, or verification.
+        /// </summary>
+        /// <param name="loginChallenge">Outstanding login challenge referring to the code challenge.</param>
+        /// <param name="code">Submitted email or SMS code.</param>
+        /// <param name="verifiedIpAddress">Client IP to associate with successful verification, or null when unavailable.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True if the pending code was accepted. Otherwise, false.</returns>
         private async Task<bool> VerifyEmailOrSmsCodeAsync(
             UserLoginChallenge loginChallenge,
             string code,
@@ -860,6 +996,13 @@ namespace scp.filestorage.Services.Auth
             return true;
         }
 
+        /// <summary>
+        /// Resolves the configured delivery destination or falls back to the account's email or phone.
+        /// </summary>
+        /// <param name="user">Account and its current authentication state.</param>
+        /// <param name="method">Email or SMS enrollment for the requested destination.</param>
+        /// <returns>The destination to which an authentication code should be sent.</returns>
+        /// <exception cref="InvalidOperationException">No destination is configured for the supplied enrollment.</exception>
         private static string GetTwoFactorDestination(
             User user,
             UserTwoFactorMethod method)
@@ -875,6 +1018,12 @@ namespace scp.filestorage.Services.Auth
             };
         }
 
+        /// <summary>
+        /// Projects a user's persisted role assignments into claim values.
+        /// </summary>
+        /// <param name="userId">Internal identifier of the user account.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The assigned role names.</returns>
         private async Task<IReadOnlyList<string>> GetUserRoleNamesAsync(
             Guid userId,
             CancellationToken cancellationToken)
@@ -888,11 +1037,20 @@ namespace scp.filestorage.Services.Auth
                 .ToArray();
         }
 
+        /// <summary>
+        /// Normalizes account identifiers before repository lookup.
+        /// </summary>
+        /// <param name="value">Identifier supplied by the caller.</param>
+        /// <returns>The trimmed identifier converted to invariant uppercase.</returns>
         private static string Normalize(string value)
         {
             return value.Trim().ToUpperInvariant();
         }
 
+        /// <summary>
+        /// Generates a cryptographically random token for a new login challenge.
+        /// </summary>
+        /// <returns>The Base64 encoding of 32 random bytes.</returns>
         private static string CreateSecureToken()
         {
             Span<byte> bytes = stackalloc byte[32];
@@ -900,6 +1058,12 @@ namespace scp.filestorage.Services.Auth
             return Convert.ToBase64String(bytes);
         }
 
+        /// <summary>
+        /// Generates a random decimal verification code and preserves leading zeroes.
+        /// </summary>
+        /// <param name="length">Positive number of digits to generate.</param>
+        /// <returns>The generated decimal digit string.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">The requested length is zero or negative.</exception>
         private static string CreateNumericCode(int length)
         {
             if (length <= 0)

@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Security;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using SCP.StorageFSC.Data.Dto;
@@ -8,14 +13,23 @@ using System.Security.Claims;
 
 namespace SCP.StorageFSC.Security
 {
+    /// <summary>Registers the server's API token and web cookie schemes and the access policies built on them.</summary>
     public static class ApiTokenAuthenticationExtensions
     {
+        /// <summary>Scheme name used to authenticate API credentials.</summary>
         public const string ApiKeyScheme = "ApiKey";
+        /// <summary>Scheme name used to authenticate signed-in web accounts.</summary>
         public const string CookieScheme = "FscCookie";
+        /// <summary>Policy requiring an authenticated API-token principal.</summary>
         public const string ApiTokenOnlyPolicy = "ApiTokenOnly";
+        /// <summary>Policy requiring an authenticated account through the web cookie scheme.</summary>
         public const string WebUserOnlyPolicy = "WebUserOnly";
+        /// <summary>Policy requiring the Admin role in the web cookie scheme.</summary>
         public const string AdminOnlyPolicy = "AdminOnly";
 
+        /// <summary>Configures authentication handlers and the policy boundaries for credentials and file scopes.</summary>
+        /// <param name="services">Dependency injection services registered for the CLI command.</param>
+        /// <returns>Service collection with authentication schemes and authorization policies registered.</returns>
         public static IServiceCollection AddApiTokenAuthentication(this IServiceCollection services)
         {
             services
@@ -80,11 +94,16 @@ namespace SCP.StorageFSC.Security
             return services;
         }
 
+        /// <summary>Adds middleware that resolves the authenticated tenant context.</summary>
+        /// <param name="app">Application whose services or middleware pipeline receive the configuration.</param>
+        /// <returns>Application pipeline with tenant resolution middleware registered.</returns>
         public static IApplicationBuilder UseApiTokenAuthentication(this IApplicationBuilder app)
         {
             return app.UseMiddleware<ApiTokenAuthenticationMiddleware>();
         }
 
+        /// <summary>Revalidates the request origin and the issued cookie's principal against current account state.</summary>
+        /// <param name="context">Framework context for the request or document being processed.</param>
         private static async Task ValidateCookiePrincipalAsync(CookieValidatePrincipalContext context)
         {
             if (!SameOriginRequestAttribute.IsAllowed(context.HttpContext.Request))
@@ -123,6 +142,8 @@ namespace SCP.StorageFSC.Security
                 context.RejectPrincipal();
         }
 
+        /// <summary>Writes an unauthorized API response for a missing or invalid cookie session.</summary>
+        /// <param name="context">Framework context for the request or document being processed.</param>
         private static Task WriteCookieChallengeAsync(HttpContext context)
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -132,6 +153,8 @@ namespace SCP.StorageFSC.Security
                 "Cookie authentication is required."));
         }
 
+        /// <summary>Writes a forbidden API response for an authenticated browser without permission.</summary>
+        /// <param name="context">Framework context for the request or document being processed.</param>
         private static Task WriteCookieForbiddenAsync(HttpContext context)
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;

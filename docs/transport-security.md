@@ -39,6 +39,8 @@ Administrators, and read access for the selected service account.
 For local development, trust the .NET development certificate (`dotnet dev-certs https
 --trust`) and open `https://localhost:5771`. Development also requires HTTPS.
 
+On upgrade, move a legacy `admin.conf` beside the binaries to the configured data directory if the service account cannot move the file. Restrict access to the service account and administrators before restarting. Keep a single copy in the active installation. Back up the Data Protection key ring with the database and stored files.
+
 ## TLS reverse proxy
 
 The default listener is `http://127.0.0.1:5770`, accessible only on the local machine.

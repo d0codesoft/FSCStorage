@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Handlers;
@@ -8,8 +13,14 @@ using System.Data;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises persistence of background tasks and the distinction between active and terminal states.
+/// </summary>
 public sealed class BackgroundTaskRepositoryTests
 {
+    /// <summary>
+    /// Verifies that active queries include queued and running tasks and completed queries include all terminal states.
+    /// </summary>
     [Fact]
     public async Task GetActiveAndCompletedAsync_QueryBackgroundTasks()
     {
@@ -54,6 +65,9 @@ public sealed class BackgroundTaskRepositoryTests
         }
     }
 
+    /// <summary>
+    /// Verifies that canceling a task records the terminal timestamp and result summary without an error message.
+    /// </summary>
     [Fact]
     public async Task MarkCanceledAsync_StoresCanceledTerminalState()
     {
@@ -99,6 +113,9 @@ public sealed class BackgroundTaskRepositoryTests
         }
     }
 
+    /// <summary>
+    /// Verifies that the insert stores the task description, tenant ID, and associated value ID.
+    /// </summary>
     [Fact]
     public async Task InsertIfNotExistsAsync_PersistsTenantIdAndDescr()
     {
@@ -147,6 +164,10 @@ public sealed class BackgroundTaskRepositoryTests
         }
     }
 
+    /// <summary>
+    /// Creates the SQLite background task table and indexes used by the repository fixture.
+    /// </summary>
+    /// <param name="connection">Fixture connection on which to create the schema.</param>
     private static async Task CreateSchemaAsync(IDbConnection connection)
     {
         await connection.ExecuteAsync("""
@@ -172,6 +193,12 @@ public sealed class BackgroundTaskRepositoryTests
             """);
     }
 
+    /// <summary>
+    /// Seeds a background task with the specified lifecycle state.
+    /// </summary>
+    /// <param name="connection">Database connection used to write the task row.</param>
+    /// <param name="status">Lifecycle state assigned to the task.</param>
+    /// <param name="taskId">Public task ID to use, or null to generate one.</param>
     private static async Task InsertTaskAsync(
         IDbConnection connection,
         BackgroundTaskStatus status,
@@ -237,15 +264,29 @@ public sealed class BackgroundTaskRepositoryTests
             });
     }
 
+    /// <summary>
+    /// Creates SQLite connections for the background-task persistence tests.
+    /// </summary>
     private sealed class TestConnectionFactory : IDbConnectionFactory
     {
+        /// <summary>
+        /// SQLite connection string used by the fixture connection factory.
+        /// </summary>
         private readonly string _connectionString;
 
+        /// <summary>
+        /// Initializes the background-task connection factory.
+        /// </summary>
+        /// <param name="connectionString">Connection string for the temporary SQLite database.</param>
         public TestConnectionFactory(string connectionString)
         {
             _connectionString = connectionString;
         }
 
+        /// <summary>
+        /// Creates a SQLite connection configured for the fixture database.
+        /// </summary>
+        /// <returns>An unopened connection for the caller to manage.</returns>
         public IDbConnection CreateConnection()
         {
             return new SqliteConnection(_connectionString);

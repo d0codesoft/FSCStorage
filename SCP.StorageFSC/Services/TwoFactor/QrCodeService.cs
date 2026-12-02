@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using QRCoder;
 using scp.filestorage.Services.Auth;
 
@@ -8,6 +13,9 @@ namespace scp.filestorage.Services.TwoFactor
     /// </summary>
     public sealed class QrCodeService : IQrCodeService
     {
+        /// <summary>Renders enrollment content as a QR code image.</summary>
+        /// <param name="text">Text encoded in the QR symbol.</param>
+        /// <returns>The PNG image encoded as Base64 text.</returns>
         public string GeneratePngBase64(string text)
         {
             if (string.IsNullOrWhiteSpace(text))

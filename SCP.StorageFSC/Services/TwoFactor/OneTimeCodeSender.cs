@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.Extensions.Options;
 using scp.filestorage.Services.Auth;
 
@@ -8,10 +13,17 @@ namespace scp.filestorage.Services.TwoFactor
     /// </summary>
     public sealed class OneTimeCodeSender : IOneTimeCodeSender
     {
+        /// <summary>Email transport used to deliver one-time codes.</summary>
         private readonly IEmailSender _emailSender;
+        /// <summary>Configured email subject, code lifetime, and SMS feature flag.</summary>
         private readonly OneTimeCodeOptions _options;
+        /// <summary>Logger for delivery diagnostics with masked destinations.</summary>
         private readonly ILogger<OneTimeCodeSender> _logger;
 
+        /// <summary>Initializes one-time code delivery with the selected email transport and settings.</summary>
+        /// <param name="emailSender">Email transport for delivering codes.</param>
+        /// <param name="options">Code delivery and lifetime options.</param>
+        /// <param name="logger">Logger for masked delivery diagnostics.</param>
         public OneTimeCodeSender(
             IEmailSender emailSender,
             IOptions<OneTimeCodeOptions> options,
@@ -22,6 +34,10 @@ namespace scp.filestorage.Services.TwoFactor
             _logger = logger;
         }
 
+        /// <summary>Sends a one-time code by email with its advertised validity window.</summary>
+        /// <param name="email">Recipient email address, which must be nonempty.</param>
+        /// <param name="code">One-time verification code included in the message.</param>
+        /// <param name="cancellationToken">Token used to cancel sending the email.</param>
         public async Task SendEmailCodeAsync(
             string email,
             string code,
@@ -46,6 +62,10 @@ namespace scp.filestorage.Services.TwoFactor
                 MaskEmail(email));
         }
 
+        /// <summary>Validates an SMS delivery attempt and prepares the message. This implementation has no active SMS transport.</summary>
+        /// <param name="phoneNumber">Recipient phone number, which must be nonempty.</param>
+        /// <param name="code">One-time verification code to include in the prepared message.</param>
+        /// <param name="cancellationToken">Caller cancellation token reserved for the SMS transport.</param>
         public async Task SendSmsCodeAsync(
             string phoneNumber,
             string code,
@@ -72,6 +92,9 @@ namespace scp.filestorage.Services.TwoFactor
                 MaskPhoneNumber(phoneNumber));
         }
 
+        /// <summary>Formats a plain-text verification email with the code's configured lifetime.</summary>
+        /// <param name="code">One-time verification code to embed.</param>
+        /// <returns>Body of the verification email.</returns>
         private string CreateEmailBody(string code)
         {
             return $"""
@@ -85,11 +108,17 @@ namespace scp.filestorage.Services.TwoFactor
                 """;
         }
 
+        /// <summary>Formats the compact SMS text with the code's configured lifetime.</summary>
+        /// <param name="code">One-time verification code to embed.</param>
+        /// <returns>Prepared verification SMS text.</returns>
         private string CreateSmsMessage(string code)
         {
             return $"FSCStorage verification code: {code}. Valid for {_options.CodeLifetimeMinutes} minutes.";
         }
 
+        /// <summary>Obscures an email local part before logging it.</summary>
+        /// <param name="email">Email address to mask.</param>
+        /// <returns>Masked address with the domain retained when the address can be split.</returns>
         private static string MaskEmail(string email)
         {
             var atIndex = email.IndexOf('@', StringComparison.Ordinal);
@@ -107,6 +136,9 @@ namespace scp.filestorage.Services.TwoFactor
             return $"{visibleName}***@{domain}";
         }
 
+        /// <summary>Obscures a phone number before logging it.</summary>
+        /// <param name="phoneNumber">Phone number to mask.</param>
+        /// <returns>Masked digits with at most the final four digits visible.</returns>
         private static string MaskPhoneNumber(string phoneNumber)
         {
             var digits = new string(phoneNumber.Where(char.IsDigit).ToArray());

@@ -1,7 +1,15 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Data.Models;
 
 namespace scp.filestorage.Services.Auth
 {
+    /// <summary>
+    /// Supplies credentials, an optional authenticator code, and request metadata for password authentication.
+    /// </summary>
     public sealed class LoginRequest
     {
         /// <summary>
@@ -41,16 +49,34 @@ namespace scp.filestorage.Services.Auth
     /// </summary>
     public sealed class LoginResult
     {
+        /// <summary>
+        /// Gets or initializes the account security stamp used to issue authentication state after successful sign-in.
+        /// </summary>
         public string SecurityStamp { get; init; } = string.Empty;
 
+        /// <summary>
+        /// Gets or initializes the status distinguishing a completed sign-in, an outstanding challenge, and a rejected attempt.
+        /// </summary>
         public AuthLoginStatus Status { get; init; }
 
+        /// <summary>
+        /// Gets or initializes the resolved account identifier when available.
+        /// </summary>
         public Guid? UserId { get; init; }
 
+        /// <summary>
+        /// Gets or initializes the display name of the resolved account.
+        /// </summary>
         public string UserName { get; init; } = string.Empty;
 
+        /// <summary>
+        /// Gets or initializes whether the caller must finish a second-factor challenge.
+        /// </summary>
         public bool RequiresTwoFactor { get; init; }
 
+        /// <summary>
+        /// Gets or initializes the factor selected to complete the pending sign-in.
+        /// </summary>
         public TwoFactorMethodType TwoFactorMethod { get; init; }
 
         /// <summary>
@@ -59,10 +85,19 @@ namespace scp.filestorage.Services.Auth
         /// </summary>
         public string? ChallengeToken { get; init; }
 
+        /// <summary>
+        /// Gets or initializes the UTC challenge deadline when a challenge is issued.
+        /// </summary>
         public DateTime? ChallengeExpiresUtc { get; init; }
 
+        /// <summary>
+        /// Gets or initializes the account role names returned for successful sign-in.
+        /// </summary>
         public IReadOnlyList<string> Roles { get; init; } = Array.Empty<string>();
 
+        /// <summary>
+        /// Gets whether sign-in completed successfully.
+        /// </summary>
         public bool Succeeded => Status == AuthLoginStatus.Success;
     }
 
@@ -97,16 +132,34 @@ namespace scp.filestorage.Services.Auth
     /// </summary>
     public sealed class VerifyTwoFactorResult
     {
+        /// <summary>
+        /// Gets or initializes the account security stamp returned for successful authentication.
+        /// </summary>
         public string SecurityStamp { get; init; } = string.Empty;
 
+        /// <summary>
+        /// Gets or initializes the outcome of verifying the second-factor challenge.
+        /// </summary>
         public TwoFactorVerifyStatus Status { get; init; }
 
+        /// <summary>
+        /// Gets or initializes the account identifier resolved from the challenge, when available.
+        /// </summary>
         public Guid? UserId { get; init; }
 
+        /// <summary>
+        /// Gets or initializes the display name of the resolved account.
+        /// </summary>
         public string UserName { get; init; } = string.Empty;
 
+        /// <summary>
+        /// Gets or initializes the role names available to the authenticated account.
+        /// </summary>
         public IReadOnlyList<string> Roles { get; init; } = Array.Empty<string>();
 
+        /// <summary>
+        /// Gets whether the second-factor verification completed successfully.
+        /// </summary>
         public bool Succeeded => Status == TwoFactorVerifyStatus.Success;
     }
 
@@ -115,6 +168,9 @@ namespace scp.filestorage.Services.Auth
     /// </summary>
     public sealed class AuthenticatorSetupResult
     {
+        /// <summary>
+        /// Gets or initializes the provisioning outcome for the requested authenticator enrollment.
+        /// </summary>
         public TwoFactorSetupStatus Status { get; init; }
 
         /// <summary>

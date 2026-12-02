@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using SCP.StorageFSC.Data;
@@ -6,15 +11,26 @@ using System.Data;
 
 namespace scp.filestorage.Data.Repositories
 {
+    /// <summary>
+    /// Stores user accounts in SQLite and conditionally updates authentication state using the account security stamp.
+    /// </summary>
     public sealed class UserRepository : IUserRepository
     {
+        /// <summary>
+        /// Connection factory for account and sign-in state operations.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying connections for account and sign-in state operations.</param>
         public UserRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<bool> InsertAsync(User user, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -111,6 +127,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<User?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = UserSelectSql + """
@@ -122,6 +139,7 @@ namespace scp.filestorage.Data.Repositories
             return await QuerySingleAsync(sql, new { Id = id }, $"Failed to load user by id '{id}'.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<User?> GetByNormalizedNameAsync(string normalizedName, CancellationToken cancellationToken = default)
         {
             const string sql = UserSelectSql + """
@@ -133,6 +151,7 @@ namespace scp.filestorage.Data.Repositories
             return await QuerySingleAsync(sql, new { NormalizedName = normalizedName }, $"Failed to load user by normalized name '{normalizedName}'.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<User?> GetByNormalizedEmailAsync(string normalizedEmail, CancellationToken cancellationToken = default)
         {
             const string sql = UserSelectSql + """
@@ -144,6 +163,7 @@ namespace scp.filestorage.Data.Repositories
             return await QuerySingleAsync(sql, new { NormalizedEmail = normalizedEmail }, $"Failed to load user by normalized email '{normalizedEmail}'.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<User>> GetAllAsync(CancellationToken cancellationToken = default)
         {
             const string sql = UserSelectSql + """
@@ -171,6 +191,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> UpdateAsync(User user, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -232,6 +253,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = "DELETE FROM users WHERE id = @Id;";
@@ -261,6 +283,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public Task<bool> RecordPasswordFailureAsync(Guid id, string securityStamp, int maxFailedAttempts, DateTime lockedUntilUtc, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -276,6 +299,7 @@ namespace scp.filestorage.Data.Repositories
             return ExecuteAuthenticationUpdateAsync(sql, new { Id = id, SecurityStamp = securityStamp, MaxFailedAttempts = maxFailedAttempts, LockedUntilUtc = lockedUntilUtc, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> RecordAuthenticationSuccessAsync(Guid id, string securityStamp, bool completeLogin, bool twoFactorUsed, string? ipAddress, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -293,6 +317,13 @@ namespace scp.filestorage.Data.Repositories
             return ExecuteAuthenticationUpdateAsync(sql, new { Id = id, SecurityStamp = securityStamp, CompleteLogin = completeLogin ? 1 : 0, TwoFactorUsed = twoFactorUsed ? 1 : 0, IpAddress = ipAddress, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, cancellationToken);
         }
 
+        /// <summary>
+        /// Runs a conditional account update and translates provider and mapping failures into repository errors.
+        /// </summary>
+        /// <param name="sql">Statement with the account eligibility guards.</param>
+        /// <param name="parameters">Values bound to the statement.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True if an account row was updated. Otherwise, false.</returns>
         private async Task<bool> ExecuteAuthenticationUpdateAsync(string sql, object parameters, CancellationToken cancellationToken)
         {
             try
@@ -305,6 +336,7 @@ namespace scp.filestorage.Data.Repositories
             catch (SqliteException ex) { throw new RepositoryException("Failed to update authentication state due to database error.", ex); }
         }
 
+        /// <inheritdoc />
         public Task<bool> TryChangePasswordAsync(Guid id, string securityStamp, string passwordHash, string newSecurityStamp, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -318,6 +350,7 @@ namespace scp.filestorage.Data.Repositories
             return ExecuteAuthenticationUpdateAsync(sql, new { Id = id, SecurityStamp = securityStamp, PasswordHash = passwordHash, NewSecurityStamp = newSecurityStamp, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> TrySetLockStateAsync(Guid id, string securityStamp, bool locked, DateTime? lockedUntilUtc, string newSecurityStamp, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -331,6 +364,14 @@ namespace scp.filestorage.Data.Repositories
             return ExecuteAuthenticationUpdateAsync(sql, new { Id = id, SecurityStamp = securityStamp, Locked = locked ? 1 : 0, LockedUntilUtc = lockedUntilUtc, NewSecurityStamp = newSecurityStamp, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, cancellationToken);
         }
 
+        /// <summary>
+        /// Executes a prepared user lookup and adds operation context to database failures.
+        /// </summary>
+        /// <param name="sql">SQL statement projecting account fields.</param>
+        /// <param name="parameters">Values bound to the lookup.</param>
+        /// <param name="errorMessage">Operation context used when reporting persistence failures.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The account projected by the query, or null if no row matches.</returns>
         private async Task<User?> QuerySingleAsync(
             string sql,
             object parameters,
@@ -360,6 +401,11 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Projects account state into SQL bindings, including numeric flags and enum values.
+        /// </summary>
+        /// <param name="user">Account whose current metadata is persisted.</param>
+        /// <returns>Named values used by account insert and update statements.</returns>
         private static object ToDbParams(User user)
         {
             return new
@@ -397,6 +443,9 @@ namespace scp.filestorage.Data.Repositories
             };
         }
 
+        /// <summary>
+        /// Base projection mapping SQLite user columns into the account model.
+        /// </summary>
         private const string UserSelectSql = """
             SELECT
                 id AS Id,

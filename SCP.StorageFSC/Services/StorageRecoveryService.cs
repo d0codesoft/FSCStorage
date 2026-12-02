@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Common;
 using scp.filestorage.Data.Models;
 using scp.filestorage.Data.Repositories;
@@ -5,22 +10,44 @@ using SCP.StorageFSC.Data.Repositories;
 
 namespace SCP.StorageFSC.Services;
 
+/// <summary>Reports the observed outcome of the most recent recovery pass.</summary>
+/// <param name="UpdatedUtc">UTC timestamp when the report was updated.</param>
+/// <param name="ReclaimedFiles">Number of files reclaimed during the pass.</param>
+/// <param name="ReclaimedBytes">Sum of reclaimed file lengths in bytes.</param>
+/// <param name="Failures">Number of recovery failures reported by the pass.</param>
 public sealed record StorageRecoverySnapshot(DateTime UpdatedUtc, long ReclaimedFiles, long ReclaimedBytes, int Failures);
 
+/// <summary>Holds the latest storage recovery diagnostics for monitoring.</summary>
 public sealed class StorageRecoveryState
 {
+    /// <summary>Volatile reference to the published recovery summary.</summary>
     private StorageRecoverySnapshot _snapshot = new(DateTime.UtcNow, 0, 0, 0);
+    /// <summary>Gets the most recently published recovery summary.</summary>
     public StorageRecoverySnapshot Current => Volatile.Read(ref _snapshot);
+    /// <summary>Atomically publishes a replacement recovery summary.</summary>
+    /// <param name="snapshot">Latest recovery observations to expose.</param>
     internal void Update(StorageRecoverySnapshot snapshot) => Volatile.Write(ref _snapshot, snapshot);
 }
 
 /// <summary>Reclaims interrupted staging and aged unregistered publication without deleting active content.</summary>
+/// <param name="storage">Repository supplying registered content and coordinating physical cleanup.</param>
+/// <param name="sessions">Repository used to enumerate multipart sessions.</param>
+/// <param name="parts">Repository supplying referenced multipart part files.</param>
+/// <param name="expiration">Service that expires abandoned multipart uploads.</param>
+/// <param name="paths">Configured temporary and data directories.</param>
+/// <param name="state">Process-local cache of the latest recovery report.</param>
+/// <param name="logger">Logger for reclamation results and recoverable failures.</param>
 public sealed class StorageRecoveryService(IStorageCommitRepository storage, IMultipartUploadSessionRepository sessions,
     IMultipartUploadPartRepository parts, MultipartUploadExpirationService expiration, ApplicationPaths paths,
     StorageRecoveryState state, ILogger<StorageRecoveryService> logger)
 {
+    /// <summary>Minimum age before an unregistered content object is eligible for recovery.</summary>
     private static readonly TimeSpan PublicationGrace = TimeSpan.FromHours(24);
 
+    /// <summary>Reclaims abandoned staging files and unused registered or aged unregistered objects, then publishes the recovery summary.</summary>
+    /// <param name="startup">True to include staging cleanup that is safe only before startup workers begin.</param>
+    /// <param name="cancellationToken">Token used to cancel scanning, lock waits, and repository operations.</param>
+    /// <returns>Counts of reclaimed files, reclaimed bytes, and observed failures.</returns>
     public async Task<StorageRecoverySnapshot> RecoverAsync(bool startup, CancellationToken cancellationToken)
     {
         long reclaimedFiles = 0, reclaimedBytes = 0;
@@ -126,13 +153,23 @@ public sealed class StorageRecoveryService(IStorageCommitRepository storage, IMu
         }
     }
 
+    /// <summary>Checks whether a file name matches a staging artifact created by the application.</summary>
+    /// <param name="name">Candidate base file name.</param>
+    /// <returns>True for a supported staging extension with a compact GUID stem.</returns>
     private static bool IsOwnedStageName(string name) =>
         (name.EndsWith(".stage", StringComparison.Ordinal) || name.EndsWith(".upload", StringComparison.Ordinal)) &&
         Guid.TryParseExact(Path.GetFileNameWithoutExtension(name), "N", out _);
 
+    /// <summary>Checks whether a file name matches a temporary publication sibling.</summary>
+    /// <param name="name">Candidate base file name.</param>
+    /// <returns>True for a publication sibling name containing a compact GUID.</returns>
     private static bool IsPublicationSibling(string name) => name.StartsWith(".publish-", StringComparison.Ordinal) &&
         name.EndsWith(".tmp", StringComparison.Ordinal) && Guid.TryParseExact(name.AsSpan(9, name.Length - 13), "N", out _);
 
+    /// <summary>Recognizes a content-addressed data path and extracts its SHA-256 name.</summary>
+    /// <param name="file">Candidate path under the configured data root.</param>
+    /// <param name="hash">Parsed hash prefix when the path matches the managed layout.</param>
+    /// <returns>True when the file name and both directory prefixes match.</returns>
     private bool TryGetManagedHash(string file, out string? hash)
     {
         hash = null;
@@ -145,9 +182,16 @@ public sealed class StorageRecoveryService(IStorageCommitRepository storage, IMu
     }
 }
 
+/// <summary>Runs periodic recovery passes while storage cleanup is enabled.</summary>
+/// <param name="scopes">Factory for scopes resolving the recovery service.</param>
+/// <param name="options">Runtime cleanup settings controlling whether passes run.</param>
+/// <param name="state">Recovery state updated when a pass fails.</param>
+/// <param name="logger">Logger for periodic recovery failures.</param>
 public sealed class StorageRecoveryBackgroundService(IServiceScopeFactory scopes, SystemSettingsRuntimeOptions options,
     StorageRecoveryState state, ILogger<StorageRecoveryBackgroundService> logger) : BackgroundService
 {
+    /// <summary>Waits for hourly ticks, then reclaims storage artifacts when cleanup is enabled.</summary>
+    /// <param name="stoppingToken">Token that signals application shutdown.</param>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromHours(1));

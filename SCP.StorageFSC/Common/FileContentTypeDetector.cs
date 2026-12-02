@@ -1,26 +1,44 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Buffers;
 using System.Globalization;
 
 namespace scp.filestorage.Common
 {
+    /// <summary>Identifies the evidence used to classify the reported media type.</summary>
     public enum FileContentTypeDetectionSource
     {
+        /// <summary>The media type was identified from a recognized byte prefix.</summary>
         MagicBytes,
+        /// <summary>The media type was identified from the file extension.</summary>
         Extension,
+        /// <summary>The sample matched the detector's text heuristic without a more specific media type.</summary>
         TextHeuristic,
+        /// <summary>The detector used the default binary type because it found no better match.</summary>
         Fallback
     }
 
+    /// <summary>Carries the classified media type and the evidence that produced it.</summary>
+    /// <param name="ContentType">Media type associated with the file.</param>
+    /// <param name="DetectedExtension">File extension inferred or normalized by the detector, when available.</param>
+    /// <param name="Source">Kind of validation evidence used to classify the content.</param>
+    /// <param name="Reason">Description of the classification rule that produced the result.</param>
     public sealed record FileContentTypeDetectionResult(
         string ContentType,
         string? DetectedExtension,
         FileContentTypeDetectionSource Source,
         string Reason);
 
+    /// <summary>Classifies a file using its byte signature, named extension and text heuristic in priority order.</summary>
     public static class FileContentTypeDetector
     {
+        /// <summary>Binary media type returned when no specific classification is available.</summary>
         public const string DefaultContentType = "application/octet-stream";
 
+        /// <summary>Case-insensitive lookup from known file extensions to media type names.</summary>
         private static readonly IReadOnlyDictionary<string, string> ExtensionContentTypes =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -63,6 +81,10 @@ namespace scp.filestorage.Common
                 [".pptx"] = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
             };
 
+        /// <summary>Prefers a recognized byte signature, then extension, text heuristic and the binary fallback.</summary>
+        /// <param name="fileName">Original file name submitted with the file content.</param>
+        /// <param name="header">Initial content sample examined by the classification rules.</param>
+        /// <returns>Detected media type, matched evidence and the extension when available.</returns>
         public static FileContentTypeDetectionResult Detect(
             string? fileName,
             ReadOnlySpan<byte> header)
@@ -98,6 +120,12 @@ namespace scp.filestorage.Common
                 "Content type could not be detected.");
         }
 
+        /// <summary>Reads a bounded header sample before applying the file classification rules.</summary>
+        /// <param name="filePath">Path to the local file to sample for classification.</param>
+        /// <param name="fileName">Original file name submitted with the file content.</param>
+        /// <param name="headerSize">Maximum byte count to read for the classification sample.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Media classification based on the sampled bytes and optional name.</returns>
         public static async Task<FileContentTypeDetectionResult> DetectAsync(
             string filePath,
             string? fileName,
@@ -117,6 +145,12 @@ namespace scp.filestorage.Common
             return await DetectAsync(stream, fileName, headerSize, cancellationToken);
         }
 
+        /// <summary>Reads a bounded header sample before applying the file classification rules.</summary>
+        /// <param name="stream">Caller-supplied readable stream from which the header sample is collected.</param>
+        /// <param name="fileName">Original file name submitted with the file content.</param>
+        /// <param name="headerSize">Maximum byte count to read for the classification sample.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Media classification based on the sampled bytes and optional name.</returns>
         public static async Task<FileContentTypeDetectionResult> DetectAsync(
             Stream stream,
             string? fileName,
@@ -146,6 +180,9 @@ namespace scp.filestorage.Common
             }
         }
 
+        /// <summary>Extracts the normalized extension used to look up media types.</summary>
+        /// <param name="fileName">Original file name submitted with the file content.</param>
+        /// <returns>The normalized extension, or null when none is available.</returns>
         private static string? GetNormalizedExtension(string? fileName)
         {
             if (string.IsNullOrWhiteSpace(fileName))
@@ -158,6 +195,9 @@ namespace scp.filestorage.Common
                 : extension.ToLower(CultureInfo.InvariantCulture);
         }
 
+        /// <summary>Attempts to identify the media type by comparing the beginning of the file with known binary signatures.</summary>
+        /// <param name="h">Initial file bytes matched against known format signatures.</param>
+        /// <returns>Classification for a recognized file signature, or null when none matches.</returns>
         private static FileContentTypeDetectionResult? DetectByMagicBytes(ReadOnlySpan<byte> h)
         {
             if (h.Length >= 4 && h[..4].SequenceEqual("%PDF"u8))
@@ -217,6 +257,9 @@ namespace scp.filestorage.Common
             }
         }
 
+        /// <summary>Evaluates whether the sampled byte values resemble text rather than binary data.</summary>
+        /// <param name="data">Sampled file bytes evaluated by the text heuristic.</param>
+        /// <returns>True when the sample meets the detector's text heuristic.</returns>
         private static bool LooksLikeText(ReadOnlySpan<byte> data)
         {
             if (data.IsEmpty)

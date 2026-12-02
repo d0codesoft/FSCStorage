@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Diagnostics;
@@ -8,11 +13,32 @@ namespace scp.filestorage.Common;
 /// <summary>Server-owned verified content, hashed during its only source read. Never supplied by a client.</summary>
 internal sealed class StagedFile : IAsyncDisposable
 {
+    /// <summary>
+    /// Size in bytes of the pooled buffer used to coalesce staging writes.
+    /// </summary>
     private const int BufferSize = 256 * 1024;
+    /// <summary>
+    /// Maximum number of initial content bytes retained for format detection.
+    /// </summary>
     private const int SampleSize = 4096;
+    /// <summary>
+    /// Atomic flag guarding whether disposal can delete the stage and complete its measurement.
+    /// </summary>
     private int _ownsPath = 1;
+    /// <summary>
+    /// Measurement of the temporary file lifetime and written bytes.
+    /// </summary>
     private readonly StorageTransferMetrics.TemporaryFileMeasurement _measurement;
 
+    /// <summary>
+    /// Initializes a new instance for a fully verified stage and takes ownership of its temporary path and measurement.
+    /// </summary>
+    /// <param name="temporaryPath">Private path containing the complete verified bytes.</param>
+    /// <param name="size">Verified byte count.</param>
+    /// <param name="sha256">Uppercase hexadecimal SHA-256 digest of the bytes.</param>
+    /// <param name="crc32">Uppercase hexadecimal CRC-32 checksum of the bytes.</param>
+    /// <param name="sample">Leading bytes retained for content detection.</param>
+    /// <param name="measurement">Active temporary file measurement to complete at release.</param>
     private StagedFile(string temporaryPath, long size, string sha256, string crc32, ReadOnlyMemory<byte> sample,
         StorageTransferMetrics.TemporaryFileMeasurement measurement)
     {
@@ -24,12 +50,38 @@ internal sealed class StagedFile : IAsyncDisposable
         _measurement = measurement;
     }
 
+    /// <summary>
+    /// Gets the private filesystem path of the verified artifact.
+    /// </summary>
     internal string TemporaryPath { get; }
+    /// <summary>
+    /// Gets the validated size of the staged payload in bytes.
+    /// </summary>
     internal long Size { get; }
+    /// <summary>
+    /// Gets the uppercase hexadecimal SHA-256 digest computed while staging.
+    /// </summary>
     internal string Sha256 { get; }
+    /// <summary>
+    /// Gets the uppercase hexadecimal CRC-32 checksum computed while staging.
+    /// </summary>
     internal string Crc32 { get; }
+    /// <summary>
+    /// Gets the initial bytes retained for format and compression detection.
+    /// </summary>
     internal ReadOnlyMemory<byte> Sample { get; }
 
+    /// <summary>
+    /// Streams the input once to private staging while checking its length, hashing the bytes, and sampling the prefix.
+    /// </summary>
+    /// <param name="source">Readable source stream. Ownership remains with the caller.</param>
+    /// <param name="temporaryRoot">Directory under which to create the private artifact.</param>
+    /// <param name="maximumBytes">Positive upper limit on bytes accepted from the stream.</param>
+    /// <param name="expectedBytes">Exact expected input size, or null when only the upper limit applies.</param>
+    /// <param name="cancellationToken">Token used to cancel the operation.</param>
+    /// <returns>A verified artifact that owns its temporary path until detached or disposed.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The maximum is nonpositive or the expected size falls outside the allowed range.</exception>
+    /// <exception cref="InvalidDataException">The input exceeds its bound or differs from its declared length.</exception>
     internal static async Task<StagedFile> CreateAsync(Stream source, string temporaryRoot, long maximumBytes,
         long? expectedBytes, CancellationToken cancellationToken)
     {
@@ -133,12 +185,20 @@ internal sealed class StagedFile : IAsyncDisposable
         if (Interlocked.Exchange(ref _ownsPath, 0) != 0) _measurement.Close(deleted: false);
     }
 
+    /// <summary>
+    /// Releases an owned temporary path and closes the staging measurement once.
+    /// </summary>
     public ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _ownsPath, 0) != 0) _measurement.Close(DeletePath(TemporaryPath));
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>
+    /// Attempts to remove an owned stage and reports whether it existed before deletion.
+    /// </summary>
+    /// <param name="path">Temporary path to delete.</param>
+    /// <returns>True if an existing file was removed. Otherwise, false.</returns>
     private static bool DeletePath(string path)
     {
         try { var existed = File.Exists(path); File.Delete(path); return existed; }

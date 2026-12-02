@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using SCP.StorageFSC.Data.Dto;
 using SCP.StorageFSC.Data.Models;
 using SCP.StorageFSC.Data.Repositories;
@@ -10,17 +15,35 @@ using scp.filestorage.Services.Auth;
 
 namespace SCP.StorageFSC.Services
 {
+    /// <summary>Coordinates tenant storage management, ownership checks, and tenant-scoped API token operations.</summary>
     public sealed class TenantStorageService : ITenantStorageService
     {
+        /// <summary>Repository supplying durable tenant identities and ownership.</summary>
         private readonly ITenantRepository _tenantRepository;
+        /// <summary>Repository supplying tenant API token metadata and updates.</summary>
         private readonly IApiTokenRepository _apiTokenRepository;
+        /// <summary>Repository used to resolve tenant owners and user information.</summary>
         private readonly IUserRepository _userRepository;
+        /// <summary>Repository supplying tenant file associations.</summary>
         private readonly ITenantFileRepository _tenantFileRepository;
+        /// <summary>Repository supplying shared backing file metadata.</summary>
         private readonly IStoredFileRepository _storedFileRepository;
+        /// <summary>Repository that records tenant deletion for deferred storage cleanup.</summary>
         private readonly IDeletedTenantRepository _deletedTenantRepository;
+        /// <summary>Source of the current authenticated request identity and administrator role.</summary>
         private readonly IHttpContextAccessor _httpContextAccessor;
+        /// <summary>Logger for tenant management operations.</summary>
         private readonly ILogger<TenantStorageService> _logger;
 
+        /// <summary>Initializes tenant management with tenant, user, token, and file repositories.</summary>
+        /// <param name="tenantRepository">Repository for tenant identities and ownership.</param>
+        /// <param name="apiTokenRepository">Repository for tenant API token operations.</param>
+        /// <param name="userRepository">Repository for tenant owner information.</param>
+        /// <param name="tenantFileRepository">Repository for tenant file associations.</param>
+        /// <param name="storedFileRepository">Repository for backing storage metadata.</param>
+        /// <param name="deletedTenantRepository">Repository recording deferred tenant cleanup.</param>
+        /// <param name="httpContextAccessor">Accessor for the current caller identity and roles.</param>
+        /// <param name="logger">Logger for tenant management operations.</param>
         public TenantStorageService(
             ITenantRepository tenantRepository,
             IApiTokenRepository apiTokenRepository,
@@ -41,6 +64,9 @@ namespace SCP.StorageFSC.Services
             _logger = logger;
         }
 
+        /// <summary>Adds available owner name, email, and activity state to a tenant response.</summary>
+        /// <param name="tenantDto">Tenant response whose owner fields are populated.</param>
+        /// <param name="cancellationToken">Token used to cancel owner lookup.</param>
         private async Task FillUserInformationToDtoTenant(TenantDto tenantDto, CancellationToken cancellationToken)
         {
             var user = await _userRepository.GetByIdAsync(tenantDto.UserId, cancellationToken);
@@ -52,6 +78,7 @@ namespace SCP.StorageFSC.Services
             }
         }
 
+        /// <inheritdoc />
         public async Task<TenantDto> CreateTenantAsync(
             CreateTenantRequest request,
             CancellationToken cancellationToken = default)
@@ -90,6 +117,7 @@ namespace SCP.StorageFSC.Services
             return result;
         }
 
+        /// <inheritdoc />
         public async Task<TenantDto?> UpdateTenantAsync(
             Guid tenantId,
             UpdateTenantRequest request,
@@ -131,6 +159,7 @@ namespace SCP.StorageFSC.Services
             return result;
         }
 
+        /// <inheritdoc />
         public async Task<TenantDto?> GetTenantByIdAsync(
             Guid tenantId,
             CancellationToken cancellationToken = default)
@@ -147,6 +176,7 @@ namespace SCP.StorageFSC.Services
             return tenantDto;
         }
 
+        /// <inheritdoc />
         public async Task<TenantDto?> GetTenantByGuidAsync(
             Guid tenantGuid,
             CancellationToken cancellationToken = default)
@@ -163,6 +193,7 @@ namespace SCP.StorageFSC.Services
             return tenantDto;
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<TenantDto>> GetTenantsAsync(
             CancellationToken cancellationToken = default)
         {
@@ -188,6 +219,7 @@ namespace SCP.StorageFSC.Services
             return result;
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<StoredTenantFileDto>> GetTenantFilesAsync(
             Guid tenantId,
             CancellationToken cancellationToken = default)
@@ -218,6 +250,7 @@ namespace SCP.StorageFSC.Services
 
             return result;
         }
+        /// <inheritdoc />
         public async Task<bool> DisableTenantAsync(
             Guid tenantId,
             CancellationToken cancellationToken = default)
@@ -246,6 +279,7 @@ namespace SCP.StorageFSC.Services
             return updated;
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteTenantAsync(
             Guid tenantId,
             CancellationToken cancellationToken = default)
@@ -268,6 +302,7 @@ namespace SCP.StorageFSC.Services
             return deleted;
         }
 
+        /// <inheritdoc />
         public async Task<CreatedApiTokenResult> CreateApiTokenAsync(
             CreateApiTokenRequest request,
             CancellationToken cancellationToken = default)
@@ -320,6 +355,7 @@ namespace SCP.StorageFSC.Services
             };
         }
 
+        /// <inheritdoc />
         public async Task<CreatedApiTokenResult?> CreateTenantApiTokenAsync(
             Guid tenantId,
             CreateTenantApiTokenRequest request,
@@ -344,6 +380,7 @@ namespace SCP.StorageFSC.Services
             }, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<ApiTokenDto?> UpdateApiTokenAsync(
             Guid tokenId,
             UpdateApiTokenRequest request,
@@ -379,6 +416,7 @@ namespace SCP.StorageFSC.Services
             return MapToken(token);
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<ApiTokenDto>> GetTenantTokensAsync(
             Guid tenantId,
             CancellationToken cancellationToken = default)
@@ -401,6 +439,7 @@ namespace SCP.StorageFSC.Services
             return tokens.Select(MapToken).ToList();
         }
 
+        /// <inheritdoc />
         public async Task<ApiTokenDto?> GetApiTokenByIdAsync(
             Guid tokenId,
             CancellationToken cancellationToken = default)
@@ -411,6 +450,7 @@ namespace SCP.StorageFSC.Services
             return token is null ? null : MapToken(token);
         }
 
+        /// <inheritdoc />
         public async Task<bool> RevokeApiTokenAsync(
             Guid tokenId,
             CancellationToken cancellationToken = default)
@@ -437,6 +477,7 @@ namespace SCP.StorageFSC.Services
             return result;
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteApiTokenAsync(
             Guid tokenId,
             CancellationToken cancellationToken = default)
@@ -446,6 +487,7 @@ namespace SCP.StorageFSC.Services
             return await _apiTokenRepository.DeleteAsync(tokenId, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteTenantApiTokenAsync(
             Guid tenantId,
             Guid tokenId,
@@ -460,6 +502,7 @@ namespace SCP.StorageFSC.Services
             return await _apiTokenRepository.DeleteAsync(tokenId, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<CreatedApiTokenResult?> RotateApiTokenAsync(
             Guid tokenId,
             CancellationToken cancellationToken = default)
@@ -505,17 +548,22 @@ namespace SCP.StorageFSC.Services
                 PlainTextToken = plainTextToken
             };
         }
+        /// <summary>Requires the current request to carry administrator privileges.</summary>
         private void EnsureAdmin()
         {
             if (!IsCurrentUserAdmin())
                 throw new UnauthorizedAccessException("Administrative token is required.");
         }
 
+        /// <summary>Checks the current request principal for administrator privileges.</summary>
+        /// <returns>True if the principal is an administrator.</returns>
         private bool IsCurrentUserAdmin()
         {
             return _httpContextAccessor.HttpContext?.User?.IsInRole("Admin") == true;
         }
 
+        /// <summary>Reads the authenticated user identifier from the current request.</summary>
+        /// <returns>Valid user identifier carried by the principal.</returns>
         private Guid GetRequiredCurrentUserId()
         {
             var user = _httpContextAccessor.HttpContext?.User
@@ -527,6 +575,9 @@ namespace SCP.StorageFSC.Services
             return userId;
         }
 
+        /// <summary>Requires administrator or owner access for an existing tenant.</summary>
+        /// <param name="tenant">Tenant under authorization, or null when no record exists.</param>
+        /// <param name="cancellationToken">Token checked while evaluating access.</param>
         private async Task DemandAdminOrTenantOwnerAsync(Tenant? tenant, CancellationToken cancellationToken)
         {
             if (tenant is null)
@@ -543,6 +594,9 @@ namespace SCP.StorageFSC.Services
             throw new UnauthorizedAccessException("Access to another user's tenant is denied.");
         }
 
+        /// <summary>Requires a nonblank tenant name and trims surrounding whitespace.</summary>
+        /// <param name="name">Submitted tenant name.</param>
+        /// <returns>Trimmed tenant name.</returns>
         private static string ValidateTenantName(string name)
         {
             if (string.IsNullOrWhiteSpace(name))
@@ -550,6 +604,9 @@ namespace SCP.StorageFSC.Services
 
             return name.Trim();
         }
+        /// <summary>Requires a nonblank API token name and trims surrounding whitespace.</summary>
+        /// <param name="name">Submitted token name.</param>
+        /// <returns>Trimmed token name.</returns>
         private static string ValidateTokenName(string name)
         {
             if (string.IsNullOrWhiteSpace(name))
@@ -557,6 +614,10 @@ namespace SCP.StorageFSC.Services
 
             return name.Trim();
         }
+        /// <summary>Records the tenant for deferred cleanup before deleting the active tenant entry.</summary>
+        /// <param name="tenant">Tenant marked for deletion.</param>
+        /// <param name="cancellationToken">Token used to cancel repository writes.</param>
+        /// <returns>Whether the tenant repository deleted the active tenant entry.</returns>
         private async Task<bool> DeleteTenantOwnedDataAsync(Tenant tenant, CancellationToken cancellationToken)
         {
             await _deletedTenantRepository.InsertAsync(new DeletedTenant
@@ -571,6 +632,9 @@ namespace SCP.StorageFSC.Services
 
             return await _tenantRepository.DeleteAsync(tenant.Id, cancellationToken);
         }
+        /// <summary>Projects persisted tenant identity, ownership, and status into a response.</summary>
+        /// <param name="tenant">Persisted tenant record.</param>
+        /// <returns>Tenant response before owner enrichment.</returns>
         private static TenantDto MapTenant(Tenant tenant)
         {
             return new TenantDto
@@ -585,6 +649,10 @@ namespace SCP.StorageFSC.Services
             };
         }
 
+        /// <summary>Combines tenant file metadata with information about its backing object.</summary>
+        /// <param name="tenantFile">Tenant-specific file association.</param>
+        /// <param name="storedFile">Stored object holding the file content.</param>
+        /// <returns>File response scoped to the tenant association.</returns>
         private static StoredTenantFileDto MapTenantFile(TenantFile tenantFile, StoredFile storedFile)
         {
             return new StoredTenantFileDto
@@ -605,6 +673,9 @@ namespace SCP.StorageFSC.Services
             };
         }
 
+        /// <summary>Projects a tenant API token into response metadata.</summary>
+        /// <param name="token">Persisted API token record.</param>
+        /// <returns>Token metadata response without the usable API key.</returns>
         private static ApiTokenDto MapToken(ApiToken token)
         {
             return new ApiTokenDto

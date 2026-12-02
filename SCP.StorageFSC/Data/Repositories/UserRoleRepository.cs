@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Models;
@@ -6,15 +11,26 @@ using System.Data;
 
 namespace scp.filestorage.Data.Repositories
 {
+    /// <summary>
+    /// Stores user role assignments and resolves them to role definitions in SQLite.
+    /// </summary>
     public sealed class UserRoleRepository : IUserRoleRepository
     {
+        /// <summary>
+        /// Connection factory for role assignment queries and updates.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying connections for role assignment queries and updates.</param>
         public UserRoleRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<bool> InsertAsync(UserRole userRole, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -71,6 +87,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<UserRole?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = UserRoleSelectSql + """
@@ -102,6 +119,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<UserRole?> GetByUserIdAndRoleIdAsync(
             Guid userId,
             Guid roleId,
@@ -145,6 +163,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserRole>> GetByUserIdAsync(
             Guid userId,
             CancellationToken cancellationToken = default)
@@ -180,6 +199,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<Role>> GetRolesByUserIdAsync(
             Guid userId,
             CancellationToken cancellationToken = default)
@@ -225,6 +245,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> UserHasRoleAsync(
             Guid userId,
             Guid roleId,
@@ -271,6 +292,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -303,6 +325,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteByUserIdAndRoleIdAsync(
             Guid userId,
             Guid roleId,
@@ -347,6 +370,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<int> DeleteByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -377,6 +401,9 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Base projection mapping assignment-table fields to user role records.
+        /// </summary>
         private const string UserRoleSelectSql = """
             SELECT
                 id AS Id,

@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using scp.filestorage.Data.Dto;
@@ -10,17 +15,27 @@ using scp.filestorage.Common;
 
 namespace scp.filestorage.Controllers
 {
+    /// <summary>Exposes tenant-scoped multipart capability, initialization, part ingestion, completion and cancellation routes.</summary>
     [ApiController]
     [Route("api/multipart")]
     [Authorize(Policy = ApiTokenAuthenticationExtensions.ApiTokenOnlyPolicy)]
     [TenantAccess(TenantAccessMode.Authenticated)]
     public sealed class MultipartController : ControllerBase
     {
+        /// <summary>Service that manages session metadata, parts and multipart completion.</summary>
         private readonly IFileStorageMultipartService _multipartService;
+        /// <summary>Logger used for request-level operation diagnostics.</summary>
         private readonly ILogger<MultipartController> _logger;
+        /// <summary>Streaming ingress service that parses request content after authorization and admission.</summary>
         private readonly StreamingFileUploadService? _uploads;
+        /// <summary>Runtime settings supplying current multipart policy values.</summary>
         private readonly SystemSettingsRuntimeOptions? _options;
 
+        /// <summary>Initializes a new instance of the MultipartController class.</summary>
+        /// <param name="multipartService">Session service used to manage parts and transfer state.</param>
+        /// <param name="logger">Logger used for diagnostics while reading the authenticated user context.</param>
+        /// <param name="uploads">Storage ingress service that parses and stages uploaded content.</param>
+        /// <param name="options">Runtime settings providing current multipart policy.</param>
         public MultipartController(
             IFileStorageMultipartService multipartService,
             ILogger<MultipartController> logger,
@@ -33,6 +48,8 @@ namespace scp.filestorage.Controllers
             _options = options;
         }
 
+        /// <summary>Advertises current part and standard-upload limits to file clients.</summary>
+        /// <returns>The configured standard-upload size limit and supported part bounds.</returns>
         [HttpGet("capabilities")]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
         public ActionResult<MultipartCapabilitiesDto> GetCapabilities()
@@ -45,6 +62,9 @@ namespace scp.filestorage.Controllers
         /// <summary>
         /// Initializes a multipart upload.
         /// </summary>
+        /// <param name="request">Payload specifying inputs for the selected service endpoint.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The created session metadata or a request failure.</returns>
         [HttpPost("init")]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
         [ProducesResponseType(typeof(InitMultipartUploadResultDto), StatusCodes.Status200OK)]
@@ -74,6 +94,11 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Uses the part identity supplied in the current upload route to process a request body.</summary>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="partNumber">One-based index of the part within its multipart session.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The registered part metadata or the HTTP rejection of the part request.</returns>
         [HttpPut("{uploadId:guid}/parts/{partNumber:int}")]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
         [TypeFilter(typeof(MultipartUploadRequestLimitFilter))]
@@ -97,6 +122,8 @@ namespace scp.filestorage.Controllers
         /// - partChecksumSha256 (optional)
         /// - file
         /// </summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The registered part metadata or the HTTP rejection of the part request.</returns>
         [HttpPost("part")]
         [ApiExplorerSettings(IgnoreApi = true)]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
@@ -108,6 +135,11 @@ namespace scp.filestorage.Controllers
         public Task<IActionResult> UploadPart(CancellationToken cancellationToken) =>
             UploadPartCoreAsync(null, null, cancellationToken);
 
+        /// <summary>Delegates bounded multipart form processing to the streaming upload service.</summary>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="partNumber">One-based index of the part within its multipart session.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The registration outcome or applicable streaming request error.</returns>
         private async Task<IActionResult> UploadPartCoreAsync(Guid? uploadId, int? partNumber, CancellationToken cancellationToken)
         {
             try
@@ -145,6 +177,9 @@ namespace scp.filestorage.Controllers
         /// <summary>
         /// Gets multipart upload status.
         /// </summary>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The requested session snapshot or the relevant lookup error.</returns>
         [HttpGet("{uploadId:guid}/status")]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Read)]
         [ProducesResponseType(typeof(MultipartUploadStatusDto), StatusCodes.Status200OK)]
@@ -175,6 +210,9 @@ namespace scp.filestorage.Controllers
         /// <summary>
         /// Completes the multipart upload and assembles the file.
         /// </summary>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The completion status or applicable request error.</returns>
         [HttpPost("{uploadId:guid}/complete")]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
         [ProducesResponseType(typeof(CompleteMultipartUploadResultDto), StatusCodes.Status200OK)]
@@ -212,6 +250,10 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Adapts the older completion body shape to the current completion operation.</summary>
+        /// <param name="request">Payload specifying inputs for the selected service endpoint.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The result of submitting the same completion through the legacy route.</returns>
         [HttpPost("complete")]
         [ApiExplorerSettings(IgnoreApi = true)]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
@@ -225,6 +267,9 @@ namespace scp.filestorage.Controllers
         /// <summary>
         /// Aborts the multipart upload.
         /// </summary>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The resulting session state or applicable abort error.</returns>
         [HttpDelete("{uploadId:guid}/abort")]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
         [ProducesResponseType(typeof(AbortMultipartUploadResultDto), StatusCodes.Status200OK)]
@@ -259,6 +304,10 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Adapts the older abort endpoint to the current cancellation operation.</summary>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The result of aborting the session through the compatibility route.</returns>
         [HttpPost("{uploadId:guid}/abort")]
         [ApiExplorerSettings(IgnoreApi = true)]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
@@ -269,6 +318,10 @@ namespace scp.filestorage.Controllers
             return Abort(uploadId, cancellationToken);
         }
 
+        /// <summary>Creates a structured multipart error associated with the current request.</summary>
+        /// <param name="errorCode">Stable client-visible error code stored in the response envelope.</param>
+        /// <param name="message">Operation context included in an error message.</param>
+        /// <returns>The structured error body for the current request.</returns>
         private ApiErrorResponse Error(string errorCode, string message) =>
             ApiErrorResponse.Create(HttpContext, errorCode, message);
     }

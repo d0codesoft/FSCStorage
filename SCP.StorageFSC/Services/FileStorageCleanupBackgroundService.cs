@@ -1,16 +1,31 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Data.Repositories;
 using SCP.StorageFSC.Data.Repositories;
 using SCP.StorageFSC.Services;
 
 namespace scp.filestorage.Services
 {
+    /// <summary>Periodically expires multipart staging data and prunes retained storage task records according to runtime settings.</summary>
     public sealed class FileStorageCleanupBackgroundService : BackgroundService
     {
+        /// <summary>Factory for scopes used during cleanup passes.</summary>
         private readonly IServiceScopeFactory _scopeFactory;
+        /// <summary>Source of the current cleanup scheduling and retention settings.</summary>
         private readonly SystemSettingsRuntimeOptions _runtimeOptions;
+        /// <summary>Logger for cleanup results and scheduling failures.</summary>
         private readonly ILogger<FileStorageCleanupBackgroundService> _logger;
+        /// <summary>Time provider used for cleanup schedule delays.</summary>
         private readonly TimeProvider _timeProvider;
 
+        /// <summary>Initializes a scheduled storage cleanup worker.</summary>
+        /// <param name="scopeFactory">Factory for cleanup dependency scopes.</param>
+        /// <param name="runtimeOptions">Runtime source for cleanup settings.</param>
+        /// <param name="logger">Logger for cleanup outcomes.</param>
+        /// <param name="timeProvider">Time provider used for delays, or null to use the system provider.</param>
         public FileStorageCleanupBackgroundService(
             IServiceScopeFactory scopeFactory,
             SystemSettingsRuntimeOptions runtimeOptions,
@@ -23,6 +38,8 @@ namespace scp.filestorage.Services
             _timeProvider = timeProvider ?? TimeProvider.System;
         }
 
+        /// <summary>Waits for the initial delay and repeats cleanup according to the latest runtime settings.</summary>
+        /// <param name="stoppingToken">Token that signals application shutdown.</param>
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             try
@@ -58,6 +75,8 @@ namespace scp.filestorage.Services
             }
         }
 
+        /// <summary>Expires staged multipart data and prunes old completed tasks. Retains terminal session rows when temporary file cleanup is incomplete.</summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         private async Task RunCleanupAsync(CancellationToken cancellationToken)
         {
             var options = _runtimeOptions.Cleanup;
@@ -98,6 +117,10 @@ namespace scp.filestorage.Services
                 multipartSessionCutoffUtc);
         }
 
+        /// <summary>Substitutes a fallback for a negative delay.</summary>
+        /// <param name="value">Configured delay.</param>
+        /// <param name="fallback">Delay to use when the configured delay is negative.</param>
+        /// <returns>The configured delay when nonnegative, or the fallback otherwise.</returns>
         private static TimeSpan NormalizeDelay(TimeSpan value, TimeSpan fallback)
         {
             return value < TimeSpan.Zero ? fallback : value;

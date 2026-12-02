@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Buffers;
 using System.Diagnostics;
 using System.IO.Hashing;
@@ -89,6 +94,7 @@ finally
     foreach (var output in Directory.EnumerateFiles(root, "*.stage")) File.Delete(output);
 }
 
+// Sample memory independently of the timed copy and compare each digest to the first run.
 async Task<object> Measure(string operation, int bufferSize, int iteration,
     Func<string, Task<(string Sha256, string Crc32, long FileSize)>> run, long logicalReadBytes, long logicalWrittenBytes)
 {
@@ -130,6 +136,7 @@ async Task<object> Measure(string operation, int bufferSize, int iteration,
     return result;
 }
 
+// Snapshot each candidate into its own load context so the current and baseline assemblies can coexist.
 Assembly LoadServer(string assemblyPath, string label)
 {
     var snapshotRoot = Path.Combine(root, label);
@@ -149,6 +156,7 @@ Assembly LoadServer(string assemblyPath, string label)
     return context.LoadFromAssemblyPath(snapshot);
 }
 
+// Update both digests during the streaming copy to measure a single read/write pass.
 static async Task<(string Sha256, string Crc32, long FileSize)> CopyHashAsync(string sourcePath, string destinationPath, int bufferSize)
 {
     var buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
@@ -172,6 +180,7 @@ static async Task<(string Sha256, string Crc32, long FileSize)> CopyHashAsync(st
     finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
 }
 
+// Use compare-and-exchange so overlapping timer callbacks cannot replace a newer peak with a smaller sample.
 static void InterlockedMax(ref long target, long candidate)
 {
     long previous;

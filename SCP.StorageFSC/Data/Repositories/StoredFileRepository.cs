@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using SCP.StorageFSC.Data.Models;
@@ -5,15 +10,26 @@ using System.Data;
 
 namespace SCP.StorageFSC.Data.Repositories
 {
+    /// <summary>
+    /// Queries and updates metadata for backing objects that may be shared by multiple tenants.
+    /// </summary>
     public sealed class StoredFileRepository : IStoredFileRepository
     {
+        /// <summary>
+        /// Connection factory for backing file metadata queries and updates.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying connections for backing file metadata queries and updates.</param>
         public StoredFileRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<Guid> InsertAsync(StoredFile file, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -94,6 +110,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return file.Id;
         }
 
+        /// <inheritdoc />
         public async Task<StoredFile?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -139,6 +156,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<StoredFile?> GetBySha256Async(string sha256, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -185,6 +203,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<StoredFile?> GetByHashesAsync(string sha256, string crc32, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -236,6 +255,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<StoredFile>> GetActiveAsync(CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -282,6 +302,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> IncrementReferenceCountAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -315,11 +336,13 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> DecrementReferenceCountAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return await DecrementReferenceCountAsync(id, 1, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> DecrementReferenceCountAsync(Guid id, int amount, CancellationToken cancellationToken = default)
         {
             if (amount <= 0)
@@ -363,6 +386,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<StoredFile>> GetOrphanFilesAsync(CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -410,6 +434,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> MarkDeletedAsync(Guid id, DateTime deletedUtc, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -448,6 +473,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = "DELETE FROM stored_files WHERE id = @Id;";

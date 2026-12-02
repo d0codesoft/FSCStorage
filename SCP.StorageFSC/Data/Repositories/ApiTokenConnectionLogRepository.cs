@@ -1,17 +1,33 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using SCP.StorageFSC.Data.Models;
 
 namespace SCP.StorageFSC.Data.Repositories
 {
+    /// <summary>
+    /// Stores token connection outcomes and supports time-ordered SQLite audit queries.
+    /// </summary>
     public sealed class ApiTokenConnectionLogRepository : IApiTokenConnectionLogRepository
     {
+        /// <summary>
+        /// Factory supplying connections for and queries api token connection audit records.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying SQLite connections for this repository.</param>
         public ApiTokenConnectionLogRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<Guid> InsertAsync(ApiTokenConnectionLog log, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -95,6 +111,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return log.Id;
         }
 
+        /// <inheritdoc />
         public async Task<ApiTokenConnectionLog?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -129,6 +146,7 @@ namespace SCP.StorageFSC.Data.Repositories
                 cancellationToken: cancellationToken));
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<ApiTokenConnectionLog>> GetByApiTokenIdAsync(Guid apiTokenId, int take = 100, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -170,6 +188,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return rows.ToList();
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<ApiTokenConnectionLog>> GetByTenantIdAsync(Guid tenantId, int take = 100, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -211,6 +230,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return rows.ToList();
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<ApiTokenConnectionLog>> GetRecentAsync(int take = 100, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -248,6 +268,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return rows.ToList();
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<ApiTokenConnectionLog>> GetFailedAsync(int take = 100, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -285,6 +306,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return rows.ToList();
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = "DELETE FROM api_token_connection_logs WHERE id = @Id;";

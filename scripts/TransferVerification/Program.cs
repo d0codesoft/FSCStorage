@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
@@ -214,6 +219,7 @@ try
             } catch(OperationCanceledException){break;} catch(IOException){} catch(InvalidOperationException){break;}
         }
     });
+    // Update scenario settings through the fixture administrator API before measuring each workload.
     async Task Setting(string name,long value) {
         using var response = await client.PutAsJsonAsync("ui-api/system-settings/FileTransferLimiter."+name,new { Value=value.ToString(System.Globalization.CultureInfo.InvariantCulture)},cancellationToken);
         Require(response.IsSuccessStatusCode,"setting "+name);
@@ -227,6 +233,7 @@ try
         if(response.IsSuccessStatusCode){ using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken)); id=json.RootElement.GetProperty("file").GetProperty("fileGuid").GetGuid(); }
         return (id,(int)response.StatusCode,watch.Elapsed.TotalSeconds,content.SendSeconds,size);
     }
+    // Normalize scenario duration and payload size into the performance report.
     void Record(string scenario,long rate,int concurrency,long bytes,double seconds,object details) {
         var row=new {scenario,configuredBytesPerSecond=rate,concurrency,payloadBytes=bytes,seconds,clientPayloadBytesPerSecond=bytes/seconds,protocol="HTTPS HTTP/1.1",details};
         results.Add(row); Console.WriteLine(JsonSerializer.Serialize(row));
@@ -266,6 +273,7 @@ static void Require(bool condition, string check)
 {
     if (!condition) throw new InvalidOperationException("Smoke check failed: " + check);
 }
+// Ask the OS for a loopback port and release it before starting the fixture server.
 static int FreePort()
 {
     var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -275,9 +283,19 @@ static int FreePort()
     return port;
 }
 
+/// <summary>Streams a fixed-size HTTP request body for transfer throughput timing.</summary>
+/// <param name="length">Payload length in bytes advertised to the HTTP transport.</param>
+/// <param name="watch">Stopwatch supplied by the scenario to time outgoing payload serialization.</param>
 sealed class TimedContent(long length,Stopwatch watch):HttpContent {
+    /// <summary>Gets the stopwatch reading in seconds when serialization last completed.</summary>
     public double SendSeconds {get;private set;}
+    /// <summary>Supplies the configured payload size to the HTTP transport.</summary>
+    /// <param name="value">Exact payload length in bytes.</param>
+    /// <returns>Always true because the payload length is configured in advance.</returns>
     protected override bool TryComputeLength(out long value){value=length;return true;}
+    /// <summary>Writes the request in chunks using one reusable random buffer and records the elapsed send time.</summary>
+    /// <param name="stream">Transport stream receiving the request body.</param>
+    /// <param name="context">Optional transport context supplied by HTTP content serialization.</param>
     protected override async Task SerializeToStreamAsync(Stream stream,TransportContext? context){
         var buffer=new byte[64*1024];RandomNumberGenerator.Fill(buffer);long left=length;
         while(left>0){var n=(int)Math.Min(buffer.Length,left);await stream.WriteAsync(buffer.AsMemory(0,n));left-=n;}

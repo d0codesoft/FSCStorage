@@ -1,11 +1,22 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Http;
 using SCP.StorageFSC.Security;
 using System.Net;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises the request-size and per-client rate limits applied to authentication endpoints.
+/// </summary>
 public sealed class AuthenticationRequestLimitsTests
 {
+    /// <summary>
+    /// Verifies that login throttling follows the connection IP despite varying forwarding headers and treats another connection IP independently.
+    /// </summary>
     [Fact]
     public async Task LoginFlood_IsRejectedPerConnectionIpDespiteSpoofedForwardingHeaders()
     {
@@ -32,6 +43,9 @@ public sealed class AuthenticationRequestLimitsTests
         Assert.Equal(21, calls);
     }
 
+    /// <summary>
+    /// Verifies that an oversized authentication request returns HTTP 413 before reaching the next handler.
+    /// </summary>
     [Fact]
     public async Task OversizedAuthenticationBody_IsRejectedBeforeApplicationProcessing()
     {
@@ -47,6 +61,11 @@ public sealed class AuthenticationRequestLimitsTests
         Assert.False(called);
     }
 
+    /// <summary>
+    /// Verifies that repeated requests outside the selected authentication routes continue to the application.
+    /// </summary>
+    /// <param name="path">Request path used by this case.</param>
+    /// <param name="method">HTTP verb used by this case.</param>
     [Theory]
     [InlineData("/auth/me", "GET")]
     [InlineData("/api/files", "POST")]
@@ -67,6 +86,10 @@ public sealed class AuthenticationRequestLimitsTests
         Assert.Equal(25, calls);
     }
 
+    /// <summary>
+    /// Builds the default authentication request used in middleware limit tests.
+    /// </summary>
+    /// <returns>Context for a login request from the fixture's default connection IP.</returns>
     private static DefaultHttpContext Context()
     {
         var context = new DefaultHttpContext();

@@ -2,6 +2,8 @@
 
 This folder contains a WiX Toolset MSI project for installing FSC Storage as a Windows service.
 
+Published x64 packages are available in English (`en-US`) and Ukrainian (`uk-UA`). [GitHub releases](https://github.com/d0codesoft/FSCStorage/releases)
+
 ## Prerequisites
 
 - .NET SDK compatible with the service target framework.
@@ -25,14 +27,16 @@ From the repository root:
 dotnet build .\installer\FSCStorage.Installer.wixproj -c Release
 ```
 
-The installer project publishes the service and admin CLI for `win-x64` before building the MSI. The default publish mode is self-contained, so the target server does not need a separate .NET runtime installation.
+The installer stages the service, both CLIs and its setup helper under `installer/obj/payload`. The standalone `publish/` directory stays available for archive builds. The packages are self-contained. `fsc_adm_cli.exe` is installed next to the server, and the client is installed as `tools/scp_fs_cli/scp_fs_cli.exe`.
 
 The MSI output is written under:
 
 ```text
-bin\x64\Release\en-US\
-bin\x64\Release\uk-UA\
+bin\installer\x64\Release\en-US\
+bin\installer\x64\Release\uk-UA\
 ```
+
+WiX intermediates live under `installer/obj/wix7`. The dedicated locations avoid replacing old MSI files in `installer/obj/x64` and `bin/x64` when their Windows permissions prevent the build account from writing to them. An inaccessible intermediate MSI can surface as `WIX0223`, and an inaccessible final MSI as `MSB3021`. ICE validation remains enabled.
 
 The installer UI is localized in English and Ukrainian and uses the standard flow:
 
@@ -45,6 +49,8 @@ The installer UI is localized in English and Ukrainian and uses the standard flo
 - confirmation dialog.
 
 ## Service Details
+
+Before upgrading, back up the data directory and `appsettings.json`. Keep the SQLite database, stored files, and Data Protection keys together. Stop the service before restoring a backup.
 
 - Install directory: `C:\Program Files\FSCStorage`
 - Service name: `fsc-storage`
@@ -79,11 +85,11 @@ legacy backup after verifying the installed configuration.
 Install silently:
 
 ```powershell
-msiexec /i .\bin\x64\Release\en-US\FSCStorage.msi /qn /l*v install.log
+msiexec /i .\bin\installer\x64\Release\en-US\FSCStorage.msi /qn /l*v install.log
 ```
 
 Uninstall silently:
 
 ```powershell
-msiexec /x .\bin\x64\Release\en-US\FSCStorage.msi /qn /l*v uninstall.log
+msiexec /x .\bin\installer\x64\Release\en-US\FSCStorage.msi /qn /l*v uninstall.log
 ```

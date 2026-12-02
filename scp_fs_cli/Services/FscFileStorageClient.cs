@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp_fs_cli.Infrastructure;
 using Fsc.Client;
 using System.Net;
@@ -7,18 +12,28 @@ using System.Text.Json;
 
 namespace scp_fs_cli.Services
 {
+    /// <summary>Wraps file and multipart endpoints authenticated by a tenant API credential.</summary>
     public sealed class FscFileStorageClient : IDisposable
     {
+        /// <summary>Owned HTTP client that manages transport and response lifetimes.</summary>
         private readonly HttpClient _httpClient;
 
+        /// <summary>Names authentication headers carried by storage API requests.</summary>
         private static class ApiKeyAuthenticationOptions
         {
+            /// <summary>Gets hTTP header name for the plaintext API credential.</summary>
             public static string ApiKey { get; } = "X-Api-Key";
+            /// <summary>Gets hTTP header name for the token identifier.</summary>
             public static string TokenId { get; } = "Token-Id";
         }
 
+        /// <summary>Initializes a new instance of the FscFileStorageClient class.</summary>
+        /// <param name="config">Endpoint, API credential and tenant identity used to configure the client.</param>
         public FscFileStorageClient(ClientConfig config) : this(config, null) { }
 
+        /// <summary>Initializes a new instance of the FscFileStorageClient class.</summary>
+        /// <param name="config">Endpoint, API credential and tenant identity used to configure the client.</param>
+        /// <param name="messageHandler">Optional HTTP message handler owned by the resulting client.</param>
         public FscFileStorageClient(ClientConfig config, HttpMessageHandler? messageHandler)
         {
             var serviceUri = ClientTransportSecurity.GetServiceUri(config.ServiceUrl);
@@ -35,11 +50,17 @@ namespace scp_fs_cli.Services
             _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         }
 
+        /// <summary>Gets or sets the allowed number of retries for HTTP 429 read responses.</summary>
         public int MaxReadRetries { get; set; } = 3;
 
+        /// <summary>Gets the configured endpoint and tenant credential used by this instance.</summary>
         public ClientConfig Config { get; }
+        /// <summary>Gets the normalized service base address used for relative paths.</summary>
         public string ServiceUrl => Config.ServiceUrl;
 
+        /// <summary>Queries the current server upload and part-size limits used to plan a file transfer.</summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Current server size limits and maximum part count.</returns>
         public async Task<MultipartUploadCapabilities> GetMultipartCapabilitiesAsync(CancellationToken cancellationToken = default)
         {
             using var response = await TransferRetry.SendGetAsync(_httpClient,
@@ -47,6 +68,10 @@ namespace scp_fs_cli.Services
             return await ReadRequiredJsonAsync<MultipartUploadCapabilities>(response, "Multipart capabilities failed", cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>Retrieves the status of a multipart session through the bounded GET retry path.</summary>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Latest server snapshot for the requested session.</returns>
         public async Task<MultipartUploadStatusResult> GetMultipartStatusAsync(Guid uploadId, CancellationToken cancellationToken = default)
         {
             using var response = await TransferRetry.SendGetAsync(_httpClient, () => new HttpRequestMessage(HttpMethod.Get, $"api/multipart/{uploadId}/status"), MaxReadRetries, cancellationToken).ConfigureAwait(false);
@@ -56,6 +81,13 @@ namespace scp_fs_cli.Services
                 cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>Streams a local file as one multipart form request without automatic replay.</summary>
+        /// <param name="fileInfo">Local file to read for the upload or checksum operation.</param>
+        /// <param name="category">Optional categorization value sent as multipart form metadata.</param>
+        /// <param name="externalKey">Optional tenant-specific key used by the server to identify a logical file.</param>
+        /// <param name="onBytesRead">Callback receiving the number of payload bytes read from the local stream.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Business outcome of the standard save request.</returns>
         public async Task<SaveFileResult> UploadWholeFileAsync(
             FileInfo fileInfo,
             string? category,
@@ -83,6 +115,10 @@ namespace scp_fs_cli.Services
                 cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>Opens a resumable session with the declared file size, part size and checksum.</summary>
+        /// <param name="request">Payload specifying inputs for the selected service endpoint.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The new session identifier, effective part layout and creation metadata.</returns>
         public async Task<InitMultipartUploadResult> InitMultipartAsync(
             InitMultipartUploadRequest request,
             CancellationToken cancellationToken = default)
@@ -99,6 +135,14 @@ namespace scp_fs_cli.Services
                 cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>Opens the selected file slice and streams it to its existing multipart session.</summary>
+        /// <param name="fileInfo">Local file to read for the upload or checksum operation.</param>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="partNumber">One-based index of the part within its multipart session.</param>
+        /// <param name="partSize">Nominal part length in bytes, except for a potentially shorter final part.</param>
+        /// <param name="onBytesRead">Callback receiving the number of payload bytes read from the local stream.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Metadata for the uploaded session part.</returns>
         public async Task<UploadMultipartPartResult> UploadPartAsync(
             FileInfo fileInfo,
             Guid uploadId,
@@ -107,6 +151,7 @@ namespace scp_fs_cli.Services
             Action<long> onBytesRead,
             CancellationToken cancellationToken = default)
         {
+            // Derive the same byte range on each permitted retry of this numbered part.
             var offset = (partNumber - 1L) * partSize;
             var length = Math.Min(partSize, fileInfo.Length - offset);
             if (length <= 0)
@@ -140,6 +185,10 @@ namespace scp_fs_cli.Services
                 cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>Requests termination of a multipart session before publication.</summary>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The server's outcome of the abort request.</returns>
         public async Task<AbortMultipartUploadResult> AbortMultipartAsync(Guid uploadId, CancellationToken cancellationToken = default)
         {
             using var response = await _httpClient.PostAsync($"api/multipart/{uploadId}/abort", content: null, cancellationToken).ConfigureAwait(false);
@@ -149,6 +198,10 @@ namespace scp_fs_cli.Services
                 cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>Submits a completion request for the server to assemble the uploaded parts.</summary>
+        /// <param name="uploadId">Identifier of the resumable upload session.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The scheduling or committed state reported by the server.</returns>
         public async Task<CompleteMultipartUploadResult> CompleteMultipartAsync(Guid uploadId, CancellationToken cancellationToken = default)
         {
             using var response = await _httpClient.PostAsync(
@@ -162,6 +215,10 @@ namespace scp_fs_cli.Services
                 cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>Streams a file response into the supplied destination while holding the response open.</summary>
+        /// <param name="fileGuid">Public identifier of the file within the authorized tenant.</param>
+        /// <param name="destination">Caller-owned writable stream receiving the downloaded bytes.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         public async Task DownloadFileToAsync(Guid fileGuid, Stream destination, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(destination);
@@ -177,11 +234,17 @@ namespace scp_fs_cli.Services
             await response.Content.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>Releases the HTTP client and its message handler.</summary>
         public void Dispose()
         {
             _httpClient.Dispose();
         }
 
+        /// <summary>Creates a typed throttling exception for HTTP 429 or an operation error otherwise.</summary>
+        /// <param name="message">Operation context included in an error message.</param>
+        /// <param name="statusCode">HTTP response status used to classify the failure.</param>
+        /// <param name="responseText">Text of the unsuccessful HTTP response, if available.</param>
+        /// <returns>Exception corresponding to the supplied HTTP failure.</returns>
         public static Exception CreateApiException(string message, HttpStatusCode statusCode, string responseText)
         {
             var body = string.IsNullOrWhiteSpace(responseText) ? "<empty>" : responseText;
@@ -193,6 +256,12 @@ namespace scp_fs_cli.Services
             return new InvalidOperationException($"{message}. HTTP {(int)statusCode} {statusCode}. Response: {body}");
         }
 
+        /// <summary>Reads a successful response as the requested wire model or reports an HTTP failure.</summary>
+        /// <param name="response">HTTP response whose status, headers or content the operation reads.</param>
+        /// <param name="message">Operation context included in an error message.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <typeparam name="T">Type of the JSON payload or response represented by the operation.</typeparam>
+        /// <returns>Deserialized service response.</returns>
         private static async Task<T> ReadRequiredJsonAsync<T>(
             HttpResponseMessage response,
             string message,

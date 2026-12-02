@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.Extensions.Options;
 using OtpNet;
 using scp.filestorage.Services.Auth;
@@ -12,13 +17,18 @@ namespace scp.filestorage.Services.TwoFactor
     /// </summary>
     public sealed class TotpService : ITotpService
     {
+        /// <summary>Configuration for secret size, code length, timestep, and allowed clock skew.</summary>
         private readonly TotpOptions _options;
 
+        /// <summary>Initializes TOTP enrollment and verification with the configured policy.</summary>
+        /// <param name="options">TOTP generation and verification options.</param>
         public TotpService(IOptions<TotpOptions> options)
         {
             _options = options.Value;
         }
 
+        /// <summary>Creates cryptographically random secret bytes for authenticator enrollment.</summary>
+        /// <returns>The newly generated secret encoded as Base32.</returns>
         public string GenerateSecret()
         {
             if (_options.SecretSizeBytes < 16)
@@ -29,9 +39,18 @@ namespace scp.filestorage.Services.TwoFactor
             return Base32Encoding.ToString(secretBytes);
         }
 
+        /// <summary>Verifies a supplied code against the configured TOTP window.</summary>
+        /// <param name="secret">Base32 secret shared during enrollment.</param>
+        /// <param name="code">Candidate authentication code.</param>
+        /// <returns>True if the code matches an accepted timestep.</returns>
         public bool VerifyCode(string secret, string code)
             => VerifyCode(secret, code, out _);
 
+        /// <summary>Verifies a code and exposes its matched timestep for replay checks.</summary>
+        /// <param name="secret">Base32 secret shared during enrollment.</param>
+        /// <param name="code">Candidate authentication code.</param>
+        /// <param name="timeStep">Matched timestep when verification succeeds.</param>
+        /// <returns>True if the code matches an accepted timestep.</returns>
         public bool VerifyCode(string secret, string code, out long timeStep)
         {
             timeStep = 0;
@@ -76,6 +95,11 @@ namespace scp.filestorage.Services.TwoFactor
                 verificationWindow);
         }
 
+        /// <summary>Builds an authenticator enrollment URI with the configured TOTP policy.</summary>
+        /// <param name="issuer">Issuer shown in the authenticator app.</param>
+        /// <param name="accountName">Account label shown in the authenticator app.</param>
+        /// <param name="secret">Base32 secret to embed in the enrollment URI.</param>
+        /// <returns>The otpauth enrollment URI.</returns>
         public string CreateOtpAuthUri(string issuer, string accountName, string secret)
         {
             if (string.IsNullOrWhiteSpace(issuer))
@@ -101,6 +125,9 @@ namespace scp.filestorage.Services.TwoFactor
                 $"&period={_options.StepSeconds}";
         }
 
+        /// <summary>Canonicalizes a formatted Base32 secret before decoding or export.</summary>
+        /// <param name="secret">Secret text that may contain separators or lowercase letters.</param>
+        /// <returns>Uppercase secret text without spaces or hyphens.</returns>
         private static string NormalizeSecret(string secret)
         {
             return secret
@@ -110,6 +137,9 @@ namespace scp.filestorage.Services.TwoFactor
                 .ToUpperInvariant();
         }
 
+        /// <summary>Removes whitespace from a submitted authenticator code.</summary>
+        /// <param name="code">Candidate TOTP text.</param>
+        /// <returns>Code text with whitespace removed.</returns>
         private static string NormalizeCode(string code)
         {
             var builder = new StringBuilder(code.Length);

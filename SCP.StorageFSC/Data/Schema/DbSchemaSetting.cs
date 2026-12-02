@@ -1,12 +1,31 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using System.Data;
 
 namespace scp.filestorage.Data.Schema
 {
+    /// <summary>
+    /// Seeds default settings during database initialization.
+    /// </summary>
     public class DbSchemaSetting
     {
+        /// <summary>
+        /// Gets the initialization step name used when reporting failures to seed default settings.
+        /// </summary>
         public string Name => "Initial system settings on Database";
 
+        /// <summary>
+        /// Inserts initial system settings while preserving existing rows.
+        /// </summary>
+        /// <param name="connection">Database connection used for the schema operation.</param>
+        /// <param name="transaction">Optional transaction containing the schema operation.</param>
+        /// <param name="logger">Optional logger for recording seed failures.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True when the seed executes successfully. Otherwise, false.</returns>
         public async Task<bool> ApplyAsync(
             IDbConnection connection,
             IDbTransaction? transaction,
@@ -38,6 +57,9 @@ namespace scp.filestorage.Data.Schema
             return false;
         }
 
+        /// <summary>
+        /// Insert statements that seed default settings without replacing existing values.
+        /// </summary>
         private readonly string Sql = """
             INSERT OR IGNORE INTO system_settings
             (

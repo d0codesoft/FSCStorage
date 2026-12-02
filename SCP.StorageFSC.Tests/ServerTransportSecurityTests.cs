@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -7,8 +12,19 @@ using System.Net;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises HTTPS enforcement, trusted proxy configuration, and transport security headers.
+/// </summary>
 public sealed class ServerTransportSecurityTests
 {
+    /// <summary>
+    /// Verifies whether the request passes transport policy based on its direct or trusted forwarded scheme.
+    /// </summary>
+    /// <param name="scheme">Scheme seen on the incoming connection.</param>
+    /// <param name="forwardedScheme">Optional forwarded scheme supplied by the caller.</param>
+    /// <param name="remoteIp">Remote connection address used to evaluate proxy trust.</param>
+    /// <param name="forwardedEnabled">Whether forwarded headers are enabled.</param>
+    /// <param name="expectedStatus">Expected HTTP response status.</param>
     [Theory]
     [InlineData("http", null, "203.0.113.2", false, 400)]
     [InlineData("https", null, "203.0.113.2", false, 204)]
@@ -54,6 +70,9 @@ public sealed class ServerTransportSecurityTests
             Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
     }
 
+    /// <summary>
+    /// Verifies that enabling forwarded transport metadata without any configured trusted proxy fails pipeline setup.
+    /// </summary>
     [Fact]
     public void Pipeline_WhenForwardingEnabledWithoutTrustedProxy_RejectsConfiguration()
     {
@@ -70,6 +89,11 @@ public sealed class ServerTransportSecurityTests
         Assert.Throws<InvalidOperationException>(() => builder.UseTransportSecurity().Build());
     }
 
+    /// <summary>
+    /// Verifies that responses prevent content sniffing and that sensitive routes disable caching.
+    /// </summary>
+    /// <param name="path">Request path sent through the pipeline.</param>
+    /// <param name="sensitive">Whether the path requires cache prevention.</param>
     [Theory]
     [InlineData("/auth/login", true)]
     [InlineData("/ui-api/api-tokens", true)]

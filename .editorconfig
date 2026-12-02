@@ -1,0 +1,21 @@
+[*.cs]
+file_header_template = ============================================================================\nSCODEAX | Software Engineering & Systems\nCopyright (c) 2026 Alexandr Maievsky. All rights reserved.\n============================================================================
+
+dotnet_diagnostic.IDE0073.severity = warning
+dotnet_diagnostic.CS1570.severity = warning
+dotnet_diagnostic.CS1572.severity = warning
+dotnet_diagnostic.CS1573.severity = warning
+dotnet_diagnostic.CS1574.severity = warning
+dotnet_diagnostic.CS1587.severity = warning
+dotnet_diagnostic.CS1589.severity = warning
+dotnet_diagnostic.CS1591.severity = warning
+dotnet_diagnostic.CS1711.severity = warning
+dotnet_diagnostic.CS1712.severity = warning
+
+[*.{g,g.i,generated,designer,Designer}.cs]
+generated_code = true
+dotnet_diagnostic.IDE0073.severity = none
+
+[{**/bin,**/obj,**/packages,**/node_modules,**/vendor,**/third_party,**/third-party}/**.cs]
+generated_code = true
+dotnet_diagnostic.IDE0073.severity = none

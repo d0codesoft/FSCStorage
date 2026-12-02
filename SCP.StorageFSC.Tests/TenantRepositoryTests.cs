@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Handlers;
@@ -7,8 +12,14 @@ using System.Data;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises recalculation of tenant usage from active stored file links.
+/// </summary>
 public sealed class TenantRepositoryTests
 {
+    /// <summary>
+    /// Verifies that recalculating a tenant uses active file links to produce the stored usage total.
+    /// </summary>
     [Fact]
     public async Task RecalculateTotalSizeBytesAsync_UpdatesTenantUsageFromActiveFiles()
     {
@@ -98,6 +109,9 @@ public sealed class TenantRepositoryTests
         }
     }
 
+    /// <summary>
+    /// Verifies that bulk usage recalculation updates every tenant from its active file links.
+    /// </summary>
     [Fact]
     public async Task RecalculateAllTotalSizeBytesAsync_UpdatesAllTenants()
     {
@@ -186,6 +200,10 @@ public sealed class TenantRepositoryTests
         }
     }
 
+    /// <summary>
+    /// Creates the tenant and storage-link tables used to exercise logical size recalculation.
+    /// </summary>
+    /// <param name="connection">Fixture connection on which to create the tables.</param>
     private static async Task CreateSchemaAsync(IDbConnection connection)
     {
         await connection.ExecuteAsync("""
@@ -224,15 +242,29 @@ public sealed class TenantRepositoryTests
             """);
     }
 
+    /// <summary>
+    /// Creates SQLite connections for tenant usage recovery tests.
+    /// </summary>
     private sealed class TestConnectionFactory : IDbConnectionFactory
     {
+        /// <summary>
+        /// SQLite connection string used by the fixture connection factory.
+        /// </summary>
         private readonly string _connectionString;
 
+        /// <summary>
+        /// Initializes the connection factory used by the tenant usage tests.
+        /// </summary>
+        /// <param name="connectionString">Connection string for the temporary SQLite database.</param>
         public TestConnectionFactory(string connectionString)
         {
             _connectionString = connectionString;
         }
 
+        /// <summary>
+        /// Creates a SQLite connection configured for the fixture database.
+        /// </summary>
+        /// <returns>An unopened connection for the caller to manage.</returns>
         public IDbConnection CreateConnection()
         {
             return new SqliteConnection(_connectionString);

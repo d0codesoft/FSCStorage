@@ -1,12 +1,26 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Serilog;
 
+/// <summary>Holds the absolute directories required by the server for persisted state, logs, data and temporary artifacts.</summary>
 public sealed class ApplicationPaths
 {
+    /// <summary>Gets or sets the server data root containing persisted database and configuration files.</summary>
     public required string BasePath { get; init; }
+    /// <summary>Gets or sets the absolute directory used for server log files.</summary>
     public required string LogsPath { get; init; }
+    /// <summary>Gets or sets the absolute directory used to store managed file content.</summary>
     public required string DataPath { get; init; }
+    /// <summary>Gets or sets the absolute directory used to stage temporary files.</summary>
     public required string TempPath { get; init; }
 
+    /// <summary>Resolves and creates the server directories using configured paths and an optional base override.</summary>
+    /// <param name="configuration">Settings containing the configured base, data, log and temporary directory paths.</param>
+    /// <param name="rootPath">Base path override or resolved root directory available for substitutions, when supplied.</param>
+    /// <returns>Absolute directory paths used by the running server.</returns>
     public static ApplicationPaths FromConfiguration(
         IConfiguration configuration,
         string? rootPath = null)
@@ -29,6 +43,11 @@ public sealed class ApplicationPaths
         return applicationPaths;
     }
 
+    /// <summary>Expands path tokens, resolves a configured or default path and ensures the directory exists.</summary>
+    /// <param name="configuredPath">Configured directory value, which may contain a supported path token.</param>
+    /// <param name="defaultPath">Default directory template used when configuration does not supply a path.</param>
+    /// <param name="rootPath">Base path override or resolved root directory available for substitutions, when supplied.</param>
+    /// <returns>Absolute normalized directory path after expansion and creation.</returns>
     private static string ResolvePath(
         string? configuredPath,
         string defaultPath,
@@ -56,6 +75,11 @@ public sealed class ApplicationPaths
         return path;
     }
 
+    /// <summary>Resolves a template beginning with a recognized token relative to the supplied directory.</summary>
+    /// <param name="template">Path text beginning with the token to replace, or an already independent path.</param>
+    /// <param name="basePath">Directory that replaces the recognized beginning of the template.</param>
+    /// <param name="token">Leading path marker expanded against the supplied base directory.</param>
+    /// <returns>Absolute path after applying the matching token or resolving the input path.</returns>
     public static string ResolveTemplatePath(string template, string basePath, string token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(template);
@@ -71,6 +95,10 @@ public sealed class ApplicationPaths
         return Path.GetFullPath(Path.Combine(basePath, relativePart));
     }
 
+    /// <summary>Substitutes a recognized application-data or storage-root token in the path.</summary>
+    /// <param name="path">Configured path to inspect for a supported prefix.</param>
+    /// <param name="rootPath">Base path override or resolved root directory available for substitutions, when supplied.</param>
+    /// <returns>Path with the recognized leading token expanded, or the original path if no token matched.</returns>
     private static string ExpandTokens(string path, string? rootPath)
     {
         if (path.StartsWith("{Root}", StringComparison.OrdinalIgnoreCase) 
@@ -107,6 +135,8 @@ public sealed class ApplicationPaths
         return path;
     }
 
+    /// <summary>Creates the directory when missing and wraps supported filesystem failures with the directory path.</summary>
+    /// <param name="path">Absolute directory path to initialize.</param>
     private static void EnsureDirectoryExists(string path)
     {
         try

@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Handlers;
@@ -11,8 +16,14 @@ using SCP.StorageFSC.Services;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises retention of incomplete multipart work and eligibility for terminal or expired cleanup.
+/// </summary>
 public sealed class MultipartUploadSessionRepositoryTests
 {
+    /// <summary>
+    /// Verifies that terminal purging leaves retryable sessions and their parts for the expiration cleanup path.
+    /// </summary>
     [Fact]
     public async Task TerminalPurge_RetainsRetryableFailureAndPartsUntilExpirationCleanup()
     {
@@ -67,6 +78,9 @@ public sealed class MultipartUploadSessionRepositoryTests
         finally { Directory.Delete(root, true); }
     }
 
+    /// <summary>
+    /// Verifies that expiration selects eligible legacy sessions after 24 hours while skipping active or terminal work.
+    /// </summary>
     [Fact]
     public async Task GetExpiredPendingAsync_IncludesLegacySessionsAfter24HoursAndExcludesActiveOrTerminalSessions()
     {
@@ -107,6 +121,13 @@ public sealed class MultipartUploadSessionRepositoryTests
         }
     }
 
+    /// <summary>
+    /// Creates a multipart session with the timestamps and status needed to test expiration selection.
+    /// </summary>
+    /// <param name="createdUtc">Creation time in UTC.</param>
+    /// <param name="expiresAtUtc">Explicit expiration in UTC, or null for a legacy session.</param>
+    /// <param name="status">Lifecycle state to assign.</param>
+    /// <returns>Session ready to persist.</returns>
     private static MultipartUploadSession CreateSession(DateTime createdUtc, DateTime? expiresAtUtc, MultipartUploadStatus status) => new()
     {
         UploadId = Guid.CreateVersion7(), TenantId = Guid.CreateVersion7(), CreatedUtc = createdUtc,
@@ -114,8 +135,16 @@ public sealed class MultipartUploadSessionRepositoryTests
         Extension = ".txt", StorageProvider = "Disk", TempStoragePrefix = "temp", TotalFileSize = 1, PartSize = 1, TotalParts = 1
     };
 
+    /// <summary>
+    /// Creates SQLite connections using the test database settings.
+    /// </summary>
+    /// <param name="connectionString">Connection string for the multipart fixture.</param>
     private sealed class TestConnectionFactory(string connectionString) : IDbConnectionFactory
     {
+        /// <summary>
+        /// Creates a SQLite connection configured for the fixture database.
+        /// </summary>
+        /// <returns>An unopened connection for the caller to manage.</returns>
         public IDbConnection CreateConnection() => new SqliteConnection(connectionString);
     }
 }

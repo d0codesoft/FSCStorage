@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using SCP.StorageFSC.Data.Dto;
@@ -5,15 +10,26 @@ using System.Data;
 
 namespace SCP.StorageFSC.Data.Repositories
 {
+    /// <summary>
+    /// Queries SQLite for global storage totals and per-tenant logical usage.
+    /// </summary>
     public sealed class StorageStatisticsRepository : IStorageStatisticsRepository
     {
+        /// <summary>
+        /// Factory used to create connections for storage statistics queries.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the storage statistics repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying the SQLite database connections used by the repository.</param>
         public StorageStatisticsRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<StorageStatisticsDto> GetAsync(
             int largestFilesLimit = 25,
             CancellationToken cancellationToken = default)

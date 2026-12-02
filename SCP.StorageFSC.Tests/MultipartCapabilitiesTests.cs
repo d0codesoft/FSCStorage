@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using scp.filestorage.Controllers;
@@ -6,8 +11,14 @@ using SCP.StorageFSC.Services;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Checks that the multipart settings exposed to clients match the server's effective limits.
+/// </summary>
 public sealed class MultipartCapabilitiesTests
 {
+    /// <summary>
+    /// Verifies that published multipart capability values reflect the active administrator configuration.
+    /// </summary>
     [Fact]
     public void Capabilities_ReflectEffectiveAdminSettingsExactly()
     {

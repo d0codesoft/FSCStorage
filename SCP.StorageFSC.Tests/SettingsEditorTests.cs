@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -6,8 +11,15 @@ using scp.filestorage.webui.Services;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises settings form edits, display precision, revision conflicts, and API request outcomes.
+/// </summary>
 public sealed class SettingsEditorTests
 {
+    /// <summary>
+    /// Verifies that changing displayed units repeatedly leaves the underlying byte value exact.
+    /// </summary>
+    /// <param name="bytes">Canonical byte count whose display unit is changed.</param>
     [Theory]
     [InlineData(1L)]
     [InlineData(524288L)]
@@ -22,6 +34,9 @@ public sealed class SettingsEditorTests
         Assert.Equal(bytes, editor.Bytes);
     }
 
+    /// <summary>
+    /// Verifies that invalid input stays visible and its unit cannot be changed until the value is valid.
+    /// </summary>
     [Fact]
     public void InvalidText_IsPreservedAndCannotChangeItsUnit()
     {
@@ -34,6 +49,9 @@ public sealed class SettingsEditorTests
         Assert.Equal(1048577, editor.Bytes);
     }
 
+    /// <summary>
+    /// Verifies that a conflict keeps all local edits available until the user chooses to reapply them.
+    /// </summary>
     [Fact]
     public void RevisionConflict_PreservesCompleteDirtyDraftUntilExplicitReapply()
     {
@@ -55,6 +73,9 @@ public sealed class SettingsEditorTests
         Assert.Equal(31, current.Settings.CompletedTaskRetentionDays);
     }
 
+    /// <summary>
+    /// Verifies that loading the server revision replaces draft values without editing the server snapshot object.
+    /// </summary>
     [Fact]
     public void LoadingCurrentRevision_ReplacesDraftWithoutMutatingResponse()
     {
@@ -68,6 +89,9 @@ public sealed class SettingsEditorTests
         Assert.Equal(5, editor.ExpectedRevision);
     }
 
+    /// <summary>
+    /// Verifies that the editor refuses a second concurrent submission and allows another after the first ends.
+    /// </summary>
     [Fact]
     public void SubmissionGuard_RejectsDuplicateUntilCompletion()
     {
@@ -79,6 +103,9 @@ public sealed class SettingsEditorTests
         editor.EndSave();
     }
 
+    /// <summary>
+    /// Verifies that the generated snapshot captures exact byte counts and remains stable as the form changes.
+    /// </summary>
     [Fact]
     public void Snapshot_IsIndependentOfFurtherFormChangesAndIncludesExactByteValues()
     {
@@ -92,6 +119,9 @@ public sealed class SettingsEditorTests
         Assert.Equal(7, request.ExpectedRevision);
     }
 
+    /// <summary>
+    /// Verifies that editor validation follows server-provided settings bounds including the cleanup interval policy.
+    /// </summary>
     [Fact]
     public void ServerCapabilities_ControlValidationIncludingConditionalCleanupInterval()
     {
@@ -116,6 +146,9 @@ public sealed class SettingsEditorTests
         Assert.False(editor.TryCreateRequest(out _, out _));
     }
 
+    /// <summary>
+    /// Verifies that the minimum cleanup interval applies when enabled and zero is valid when cleanup is disabled.
+    /// </summary>
     [Fact]
     public void CleanupInterval_UsesServerMinimumAndAllowsDisabledZero()
     {
@@ -130,6 +163,9 @@ public sealed class SettingsEditorTests
         Assert.True(editor.TryCreateRequest(out _, out error), error);
     }
 
+    /// <summary>
+    /// Verifies that the editor validates cleanup intervals against the newest server minimum.
+    /// </summary>
     [Fact]
     public void CleanupInterval_AdaptsToChangedServerMinimum()
     {
@@ -141,6 +177,9 @@ public sealed class SettingsEditorTests
         Assert.True(editor.TryCreateRequest(out _, out var error), error);
     }
 
+    /// <summary>
+    /// Verifies that saving settings sends one request with the full snapshot and expected revision.
+    /// </summary>
     [Fact]
     public async Task ApiClient_SendsOneFullRevisionedSnapshotAndDoesNotUsePerKeyWrites()
     {
@@ -164,6 +203,9 @@ public sealed class SettingsEditorTests
         Assert.Equal(1, calls);
     }
 
+    /// <summary>
+    /// Verifies that a revision conflict surfaces the server's current settings without repeating the write.
+    /// </summary>
     [Fact]
     public async Task ApiClient_RevisionConflictExposesCurrentSnapshotWithoutRetry()
     {
@@ -178,6 +220,9 @@ public sealed class SettingsEditorTests
         Assert.Equal(1, calls);
     }
 
+    /// <summary>
+    /// Verifies that a publication-pending HTTP 503 exposes the committed revision without resubmitting it.
+    /// </summary>
     [Fact]
     public async Task ApiClient_PublicationPending503_ReturnsCommittedRevisionWithoutRetry()
     {
@@ -197,6 +242,9 @@ public sealed class SettingsEditorTests
         Assert.Equal(1, calls);
     }
 
+    /// <summary>
+    /// Verifies that an unrelated HTTP 503 is reported as a failure to save.
+    /// </summary>
     [Fact]
     public async Task ApiClient_Unrelated503_DoesNotReportSuccessfulPersistence()
     {
@@ -208,6 +256,10 @@ public sealed class SettingsEditorTests
             .UpdateFileTransferSettingsAsync(new(8, Values()), TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// Creates settings with fixed values useful for testing exact display and edits.
+    /// </summary>
+    /// <returns>An independent settings snapshot.</returns>
     private static FileTransferSettingsValuesModel Values() => new()
     {
         MaxConcurrentUploads = 4, MaxConcurrentDownloads = 20,
@@ -216,18 +268,37 @@ public sealed class SettingsEditorTests
         CleanupEnabled = true, CompletedTaskRetentionDays = 30, MultipartUploadSessionRetentionDays = 30,
         CleanupInitialDelay = "00:05:00", CleanupInterval = "1.00:00:00", LogLevelDefault = "Debug"
     };
+    /// <summary>
+    /// Creates the server bounds used by settings editor validation tests.
+    /// </summary>
+    /// <returns>Fixture capability ranges for concurrency, rate, part size, and cleanup.</returns>
     private static FileTransferSettingsConstraintsModel Constraints() => new()
     {
         MinConcurrency = 1, MaxConcurrency = int.MaxValue, MinBandwidth = 1, MaxBandwidth = long.MaxValue,
         MinPartSize = 1, MaxPartSize = long.MaxValue - 1048576, MinRetentionDays = 1, MaxRetentionDays = 365000,
         MaxDelayMilliseconds = 4294967294, MinCleanupIntervalMilliseconds = 1, LogLevels = ["Debug", "Information"]
     };
+    /// <summary>
+    /// Constructs an applied server response with the supplied revision.
+    /// </summary>
+    /// <param name="revision">Revision reported for both persistence and runtime application.</param>
+    /// <returns>Independent settings, defaults, and constraints with the selected revision.</returns>
     private static FileTransferSettingsResponseModel Response(long revision) => new()
     {
         Settings = Values(), Defaults = Values(), Constraints = Constraints(), PersistedRevision = revision, AppliedRevision = revision, Status = "Applied"
     };
+    /// <summary>
+    /// Routes settings API requests through a test-supplied callback.
+    /// </summary>
+    /// <param name="send">Callback that inspects the request and provides the response.</param>
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
+        /// <summary>
+        /// Invokes the test's response callback for the outgoing request.
+        /// </summary>
+        /// <param name="request">Outgoing HTTP request supplied to the callback.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this handler.</param>
+        /// <returns>HTTP response provided by the test callback.</returns>
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request);
     }
 }

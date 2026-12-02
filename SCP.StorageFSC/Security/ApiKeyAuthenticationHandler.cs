@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 using scp.filestorage.InterfacesService;
@@ -8,12 +13,29 @@ using System.Text.Encodings.Web;
 
 namespace scp.filestorage.Security
 {
+    /// <summary>
+    /// Authenticates API token requests, constructs their claims principals, and writes JSON authorization errors.
+    /// </summary>
     public sealed class ApiKeyAuthenticationHandler
     : AuthenticationHandler<ApiKeyAuthenticationOptions>
     {
+        /// <summary>
+        /// Validator that resolves the presented credential to token identity and scopes.
+        /// </summary>
         private readonly IApiTokenService _apiTokenService;
+        /// <summary>
+        /// Recorder for token validation outcomes and authorization denials.
+        /// </summary>
         private readonly IApiAuthenticationAuditService _apiAuthenticationAuditService;
 
+        /// <summary>
+        /// Initializes a new instance of the API key authentication handler.
+        /// </summary>
+        /// <param name="options">Monitor of the configured authentication scheme and token header.</param>
+        /// <param name="logger">Factory used by the framework to log authentication activity.</param>
+        /// <param name="encoder">URL encoder required by the authentication handler base class.</param>
+        /// <param name="apiTokenService">Validator for presented token credentials.</param>
+        /// <param name="apiAuthenticationAuditService">Recorder for authentication and authorization outcomes.</param>
         public ApiKeyAuthenticationHandler(
             IOptionsMonitor<ApiKeyAuthenticationOptions> options,
             ILoggerFactory logger,
@@ -26,6 +48,10 @@ namespace scp.filestorage.Security
             _apiAuthenticationAuditService = apiAuthenticationAuditService;
         }
 
+        /// <summary>
+        /// Validates the first credential in the configured request header and builds claims for a valid token.
+        /// </summary>
+        /// <returns>An authentication ticket on success, a failure for a rejected token, or no result when the header supplies no credential.</returns>
         protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
         {
             if (!Request.Headers.TryGetValue(Options.HeaderName, out var headerValues))
@@ -69,6 +95,10 @@ namespace scp.filestorage.Security
             return AuthenticateResult.Success(ticket);
         }
 
+        /// <summary>
+        /// Writes the JSON 401 response for a missing or invalid token.
+        /// </summary>
+        /// <param name="properties">Authentication challenge properties supplied by the framework.</param>
         protected override Task HandleChallengeAsync(AuthenticationProperties properties)
         {
             Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -79,6 +109,10 @@ namespace scp.filestorage.Security
                 "API token is missing or invalid."));
         }
 
+        /// <summary>
+        /// Records the authorization denial and writes a JSON 403 response.
+        /// </summary>
+        /// <param name="properties">Authentication forbid properties supplied by the framework.</param>
         protected override Task HandleForbiddenAsync(AuthenticationProperties properties)
         {
             _ = _apiAuthenticationAuditService.LogForbiddenAsync(Context, Context.RequestAborted);

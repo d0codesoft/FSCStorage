@@ -24,4 +24,4 @@ node scripts/UiVerification/verify.cjs <private-ui-fixture.json> <private-output
 
 The fixture manifest references a protected Playwright cookie-state file. Never print or commit its contents, credentials, certificates or raw server logs. The test reads that file internally and creates the fixture's stop flag on success/failure. It does not sign into or alter a user-selected service. Chrome was run headlessly on Windows; other browsers/operating systems are not established by the recorded results. Use a suitable Chrome/Edge executable through `FSC_BROWSER_PATH` when needed.
 
-See [recorded browser evidence](../../docs/testing/evidence/ui-20261202/result.json) and [acceptance limits](../../docs/testing/file-transfer-final-report.md).
+See the [file transfer verification guide](../../docs/testing/file-transfer-verification.md) for the corresponding application and network checks.

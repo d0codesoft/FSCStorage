@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Data.Models;
 using scp.filestorage.Data.Repositories;
 using scp.filestorage.Services;
@@ -5,11 +10,16 @@ using scp.filestorage.Services;
 namespace SCP.StorageFSC.Services;
 
 /// <summary>Heals the durable session-to-task handoff if a process stops between the two commits.</summary>
+/// <param name="scopeFactory">Factory for scopes resolving the multipart session repository.</param>
+/// <param name="queue">Durable queue accepting recovered merge tasks.</param>
+/// <param name="logger">Logger for failures that will be retried.</param>
 public sealed class CompletingMultipartReconciliationService(
     IServiceScopeFactory scopeFactory,
     IFileStorageBackgroundTaskQueue queue,
     ILogger<CompletingMultipartReconciliationService> logger) : BackgroundService
 {
+    /// <summary>Reconciles completing sessions immediately and then retries every ten seconds while the application runs.</summary>
+    /// <param name="stoppingToken">Token that signals application shutdown.</param>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
@@ -29,6 +39,8 @@ public sealed class CompletingMultipartReconciliationService(
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
+    /// <summary>Restores missing merge tasks for sessions that remain in Completing after acquiring the session lock.</summary>
+    /// <param name="cancellationToken">Token used to cancel the operation.</param>
     internal async Task ReconcileOnceAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

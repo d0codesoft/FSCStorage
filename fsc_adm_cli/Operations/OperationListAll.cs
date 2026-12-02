@@ -1,15 +1,23 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using fsc_adm_cli.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 namespace fsc_adm_cli.Operations
 {
+    /// <summary>Lists visible tenants and token metadata for administrative inspection.</summary>
     public sealed class OperationListAll : IUnitOperation
     {
+        /// <summary>Gets the command name used by the dispatcher.</summary>
         public string Key => "list-all";
 
+        /// <summary>Gets the command description shown in the help catalog.</summary>
         public string Description => "Lists all tenants and their API tokens.";
 
+        /// <summary>Gets the command usage and supported administrative switches.</summary>
         public string Usage =>
             """
             fsc_adm_cli list-all [options]
@@ -20,6 +28,11 @@ namespace fsc_adm_cli.Operations
               --admin-conf <path>          Path to admin.conf
             """;
 
+        /// <summary>Fetches tenant and token metadata and renders the requested console format.</summary>
+        /// <param name="services">Dependency injection services registered for the CLI command.</param>
+        /// <param name="args">Command arguments used to resolve command options and values.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Zero after displaying the tenant list.</returns>
         public async Task<int> ExecuteAsync(IServiceProvider services, string[] args, CancellationToken cancellationToken = default)
         {
             var factory = services.GetRequiredService<AdminCliClientFactory>();
@@ -84,8 +97,5 @@ namespace fsc_adm_cli.Operations
             return 0;
         }
 
-        public void ConfigureServices(HostApplicationBuilder builder)
-        {
-        }
     }
 }

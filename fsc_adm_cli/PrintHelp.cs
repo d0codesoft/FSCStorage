@@ -1,9 +1,20 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using fsc_adm_cli.Operations;
 
 namespace fsc_adm_cli
 {
+    /// <summary>Formats the administrative command catalog and login options for the console.</summary>
     public static class PrintHelp
     {
+        /// <summary>Writes the application help and the registered command signatures to standard output.</summary>
+        /// <param name="appName">Executable name shown in the usage text.</param>
+        /// <param name="version">Assembly version displayed by the help command.</param>
+        /// <param name="description">Application description shown above command details.</param>
+        /// <param name="managerOperation">Registered commands to enumerate in help order.</param>
         public static void Print(string appName, string version, string description, ManagerOperation managerOperation)
         {
             Console.WriteLine($"{appName} v{version}");

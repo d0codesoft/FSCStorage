@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.HttpOverrides;
 using SCP.StorageFSC.Data.Dto;
 using System.Net;
@@ -5,8 +10,13 @@ using System.Security.Authentication;
 
 namespace SCP.StorageFSC.Security;
 
+/// <summary>Configures trusted forwarding and TLS and applies the HTTPS boundary to incoming requests.</summary>
 public static class TransportSecurityExtensions
 {
+    /// <summary>Registers trusted proxy forwarding options, TLS 1.2 and 1.3 defaults and HSTS.</summary>
+    /// <param name="services">Dependency injection services registered for the CLI command.</param>
+    /// <param name="configuration">Configuration containing the explicit trusted-forwarder settings.</param>
+    /// <returns>The service collection with forwarding, TLS and HSTS configuration registered.</returns>
     public static IServiceCollection AddTransportSecurity(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<ForwardedHeadersOptions>(options =>
@@ -38,6 +48,9 @@ public static class TransportSecurityExtensions
         return services;
     }
 
+    /// <summary>Processes trusted forwarded headers and rejects requests whose effective scheme is not HTTPS.</summary>
+    /// <param name="app">Application whose services or middleware pipeline receive the configuration.</param>
+    /// <returns>The application pipeline with the transport boundary registered.</returns>
     public static IApplicationBuilder UseTransportSecurity(this IApplicationBuilder app)
     {
         app.UseForwardedHeaders();

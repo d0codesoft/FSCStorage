@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using SCP.StorageFSC;
 using scp.filestorage.Common;
 using SCP.StorageFSC.Data.Models;
@@ -7,14 +12,26 @@ using SCP.StorageFSC.Services;
 
 namespace scp.filestorage.Services
 {
+    /// <summary>Checks content integrity and references against stored file records.</summary>
     public sealed class FileStorageConsistencyService : IFileStorageConsistencyService
     {
+        /// <summary>Repository supplying the registered storage objects.</summary>
         private readonly IStoredFileRepository _storedFileRepository;
+        /// <summary>Repository supplying actual references to stored objects.</summary>
         private readonly ITenantFileRepository _tenantFileRepository;
+        /// <summary>Configured data directory used to resolve physical storage paths.</summary>
         private readonly ApplicationPaths _applicationPaths;
+        /// <summary>Logger reporting consistency check results and warnings.</summary>
         private readonly ILogger<FileStorageConsistencyService> _logger;
+        /// <summary>Optional process cache for the most recent completed integrity check.</summary>
         private readonly StorageIntegrityState? _integrityState;
 
+        /// <summary>Initializes a checker for registered storage objects, tenant references, and on-disk data.</summary>
+        /// <param name="storedFileRepository">Repository supplying stored object metadata.</param>
+        /// <param name="tenantFileRepository">Repository supplying tenant references.</param>
+        /// <param name="applicationPaths">Configured storage path roots.</param>
+        /// <param name="logger">Logger for the check results.</param>
+        /// <param name="integrityState">Optional cache to receive completed check results.</param>
         public FileStorageConsistencyService(
             IStoredFileRepository storedFileRepository,
             ITenantFileRepository tenantFileRepository,
@@ -29,6 +46,9 @@ namespace scp.filestorage.Services
             _integrityState = integrityState;
         }
 
+        /// <summary>Checks registered files for existence, size, hashes, and tenant reference counts.</summary>
+        /// <param name="cancellationToken">Token used to cancel repository reads and hashing.</param>
+        /// <returns>Consistency counts and individual findings from the completed scan.</returns>
         public async Task<FileStorageConsistencyCheckResult> CheckAsync(
             CancellationToken cancellationToken = default)
         {
@@ -140,6 +160,12 @@ namespace scp.filestorage.Services
             return result;
         }
 
+        /// <summary>Appends an observed consistency finding for one stored file.</summary>
+        /// <param name="issues">Collection receiving the finding.</param>
+        /// <param name="storedFile">Registered file record associated with the issue.</param>
+        /// <param name="code">Machine-readable issue category.</param>
+        /// <param name="message">Description of the observed discrepancy.</param>
+        /// <param name="physicalPath">Physical path associated with the finding, when available.</param>
         private static void AddIssue(
             List<FileStorageConsistencyIssue> issues,
             StoredFile storedFile,
@@ -154,11 +180,18 @@ namespace scp.filestorage.Services
                 physicalPath));
         }
 
+        /// <summary>Resolves a registered relative path within the configured data root.</summary>
+        /// <param name="relativePath">Physical path recorded in the stored file metadata.</param>
+        /// <returns>Validated full filesystem path to the object.</returns>
         private string GetFullPhysicalPath(string relativePath)
         {
             return FileStoragePathBuilder.ResolveUnderRoot(_applicationPaths.DataPath, relativePath);
         }
 
+        /// <summary>Counts findings with the specified issue code.</summary>
+        /// <param name="issues">Observed consistency findings.</param>
+        /// <param name="code">Issue code compared using ordinal equality.</param>
+        /// <returns>Number of findings with exactly that code.</returns>
         private static int CountIssues(
             IReadOnlyList<FileStorageConsistencyIssue> issues,
             string code)
@@ -166,6 +199,10 @@ namespace scp.filestorage.Services
             return issues.Count(issue => string.Equals(issue.Code, code, StringComparison.Ordinal));
         }
 
+        /// <summary>Streams a stored file and computes SHA-256 and CRC-32 in one pass.</summary>
+        /// <param name="filePath">Path of the file to read.</param>
+        /// <param name="cancellationToken">Token used to cancel file reads.</param>
+        /// <returns>Hexadecimal SHA-256 and CRC-32 digests.</returns>
         private static async Task<(string Sha256, string Crc32)> CalculateHashesAsync(
             string filePath,
             CancellationToken cancellationToken)

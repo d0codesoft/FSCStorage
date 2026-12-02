@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Data.Models;
 using scp.filestorage.Data.Repositories;
 using scp.filestorage.Security;
@@ -11,11 +16,18 @@ using System.Text;
 
 namespace SCP.StorageFSC.Security
 {
+    /// <summary>Initializes bootstrap administrative credentials and stores the generated values in a protected local file.</summary>
     public static class ApplicationAdminBootstrapExtensions
     {
+        /// <summary>Name of the protected bootstrap configuration file under the application data root.</summary>
         private const string AdminConfigFileName = "admin.conf";
+        /// <summary>The stable system account identifier used during bootstrap.</summary>
         private static readonly Guid SystemUserId = Guid.Parse("019e4feb-8a56-776b-ad21-50a569f12d89");
 
+        /// <summary>Seeds bootstrap access through the service's startup scope and writes any new credential configuration.</summary>
+        /// <param name="app">Application whose services or middleware pipeline receive the configuration.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The application instance after the bootstrap check finishes.</returns>
         public static async Task<WebApplication> InitializeAdminTokenAsync(
             this WebApplication app,
             CancellationToken cancellationToken = default)
@@ -303,6 +315,10 @@ namespace SCP.StorageFSC.Security
             return app;
         }
 
+        /// <summary>Writes the bootstrap JSON to a protected file.</summary>
+        /// <param name="path">Relative service endpoint used for the HTTP request.</param>
+        /// <param name="json">Optional JSON body to deserialize into the expected model.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         internal static async Task WriteAdminConfigAsync(string path, string json, CancellationToken cancellationToken)
         {
             var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -323,12 +339,17 @@ namespace SCP.StorageFSC.Security
             }
         }
 
+        /// <summary>Rejects a reparse point where the bootstrap configuration would be read or written.</summary>
+        /// <param name="path">Relative service endpoint used for the HTTP request.</param>
         private static void RejectSymbolicLink(string path)
         {
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidOperationException("Bootstrap credential file must not be a symbolic link.");
         }
 
+        /// <summary>Normalizes configured bootstrap text before comparing or storing it.</summary>
+        /// <param name="value">Configuration text or secret to normalize before it is used.</param>
+        /// <returns>Normalized account or credential text used during bootstrap.</returns>
         private static string Normalize(string value)
         {
             return value.Trim().ToUpperInvariant();

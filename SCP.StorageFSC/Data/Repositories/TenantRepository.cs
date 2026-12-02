@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Handlers;
@@ -6,15 +11,26 @@ using System.Data;
 
 namespace SCP.StorageFSC.Data.Repositories
 {
+    /// <summary>
+    /// Stores tenant records and recomputes their registered usage from active file links.
+    /// </summary>
     public sealed class TenantRepository : ITenantRepository
     {
+        /// <summary>
+        /// Connection factory for tenant queries and usage updates.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying connections for tenant queries and usage updates.</param>
         public TenantRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<bool> InsertAsync(Tenant tenant, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -80,6 +96,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<Tenant?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -120,6 +137,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<Tenant?> GetByGuidAsync(Guid tenantGuid, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -160,6 +178,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<Tenant?> GetFirstByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -201,6 +220,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<Tenant>> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -243,6 +263,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<Tenant?> GetByNameAsync(string name, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -283,6 +304,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<Tenant>> GetAllAsync(CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -322,6 +344,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> UpdateAsync(Tenant tenant, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -372,6 +395,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             try
@@ -414,6 +438,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> RecalculateTotalSizeBytesAsync(Guid tenantId, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -465,6 +490,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<int> RecalculateAllTotalSizeBytesAsync(CancellationToken cancellationToken = default)
         {
             const string sql = """

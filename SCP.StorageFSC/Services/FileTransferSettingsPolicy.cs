@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using SCP.StorageFSC.Data.Dto;
 using SCP.StorageFSC.Data.Models;
 using Serilog.Events;
@@ -8,7 +13,9 @@ namespace SCP.StorageFSC.Services;
 /// <summary>Authoritative complete-snapshot validation for API, startup and publication.</summary>
 public static class FileTransferSettingsPolicy
 {
+    /// <summary>Gets the validation bounds published for complete runtime settings.</summary>
     public static FileTransferSettingsConstraints Constraints { get; } = new();
+    /// <summary>Gets the default complete runtime settings snapshot.</summary>
     public static FileTransferSettingsValues Defaults { get; } = new()
     {
         MaxConcurrentUploads = 4, MaxConcurrentDownloads = 20,
@@ -17,8 +24,12 @@ public static class FileTransferSettingsPolicy
         CleanupEnabled = true, CompletedTaskRetentionDays = 30, MultipartUploadSessionRetentionDays = 30,
         CleanupInitialDelay = "00:05:00", CleanupInterval = "1.00:00:00", LogLevelDefault = "Debug"
     };
+    /// <summary>Case-insensitive names reserved for complete transfer settings updates.</summary>
     private static readonly HashSet<string> ManagedNames = ToSettings(Defaults).Select(setting => setting.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Checks limits and canonicalizes delay and log-level values across the complete snapshot.</summary>
+    /// <param name="settings">Complete runtime settings to validate.</param>
+    /// <returns>Validated settings with invariant delays and canonical log-level text.</returns>
     public static FileTransferSettingsValues Validate(FileTransferSettingsValues settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -42,6 +53,10 @@ public static class FileTransferSettingsPolicy
         };
     }
 
+    /// <summary>Parses an invariant delay within the supported bounds.</summary>
+    /// <param name="value">Configured delay text.</param>
+    /// <param name="name">Setting name used in validation errors.</param>
+    /// <returns>Parsed nonnegative delay.</returns>
     private static TimeSpan ParseDelay(string? value, string name)
     {
         if (!TimeSpan.TryParseExact(value, "c", CultureInfo.InvariantCulture, out var delay) || delay < TimeSpan.Zero ||
@@ -50,6 +65,9 @@ public static class FileTransferSettingsPolicy
         return delay;
     }
 
+    /// <summary>Parses all managed fields from durable storage and applies complete snapshot validation.</summary>
+    /// <param name="settings">Persisted system setting rows containing every managed value.</param>
+    /// <returns>Validated typed settings values.</returns>
     public static FileTransferSettingsValues Read(IReadOnlyList<SystemSetting> settings)
     {
         try
@@ -80,6 +98,9 @@ public static class FileTransferSettingsPolicy
         }
     }
 
+    /// <summary>Serializes a complete typed snapshot into invariant system setting values.</summary>
+    /// <param name="value">Typed runtime settings to convert.</param>
+    /// <returns>Managed setting records suitable for persistence.</returns>
     public static IReadOnlyList<SystemSetting> ToSettings(FileTransferSettingsValues value)
     {
         string Number(long number) => number.ToString(CultureInfo.InvariantCulture);
@@ -101,5 +122,8 @@ public static class FileTransferSettingsPolicy
         ];
     }
 
+    /// <summary>Checks whether a setting belongs to the atomic runtime settings snapshot.</summary>
+    /// <param name="name">System setting name to check.</param>
+    /// <returns>True if the name is reserved for complete snapshots.</returns>
     public static bool IsManaged(string name) => ManagedNames.Contains(name);
 }

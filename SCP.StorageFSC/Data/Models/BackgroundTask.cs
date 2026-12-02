@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace SCP.StorageFSC.Data.Models
 {
     /// <summary>
@@ -29,7 +34,7 @@ namespace SCP.StorageFSC.Data.Models
         /// <summary>Unique identifier of the task instance.</summary>
         public Guid TaskId { get; set; }
 
-        /// <summary>Numeric discriminator that maps to <see cref="FileStorageBackgroundTaskType"/>.</summary>
+        /// <summary>Numeric discriminator that maps to <see cref="scp.filestorage.Services.FileStorageBackgroundTaskType"/>.</summary>
         public short Type { get; set; }
 
         /// <summary>Current lifecycle status of the task.</summary>

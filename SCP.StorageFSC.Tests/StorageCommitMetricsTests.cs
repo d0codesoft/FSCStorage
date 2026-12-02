@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,13 +24,28 @@ using System.Data;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises storage commit metrics and multipart deduplication using a filesystem and SQLite fixture.
+/// </summary>
 [Collection("Storage metrics")]
 public sealed class StorageCommitMetricsTests : IAsyncDisposable
 {
+    /// <summary>
+    /// Unique temporary directory containing files created by this test fixture.
+    /// </summary>
     private readonly string _root = Path.Combine(Path.GetTempPath(), "fsc-commit-metrics", Guid.NewGuid().ToString("N"));
+    /// <summary>
+    /// Transfer limiter configured to leave bandwidth unrestricted for commit metric assertions.
+    /// </summary>
     private readonly FileTransferLimiter _limiter = new(4, 20, long.MaxValue, long.MaxValue);
+    /// <summary>
+    /// Gets the path of this fixture's SQLite database.
+    /// </summary>
     private string DatabasePath => Path.Combine(_root, "storage.db");
 
+    /// <summary>
+    /// Verifies that multipart deduplication records the existing stored object's paths in the completed session.
+    /// </summary>
     [Fact]
     public async Task MultipartDedup_CompletedPathsComeFromAuthoritativeStoredObject()
     {
@@ -66,6 +86,9 @@ public sealed class StorageCommitMetricsTests : IAsyncDisposable
         Assert.Single(await new StorageCommitRepository(factory).GetAllStoredAsync(ct));
     }
 
+    /// <summary>
+    /// Verifies that telemetry distinguishes logical payload, deduplicated content, and actual space reclaimed.
+    /// </summary>
     [Fact]
     public async Task CommitMetrics_CountLogicalPayloadDeduplicationAndActualReclamation()
     {
@@ -92,6 +115,9 @@ public sealed class StorageCommitMetricsTests : IAsyncDisposable
         Assert.Equal(before.ReclaimedBytes + 5, removed.ReclaimedBytes);
     }
 
+    /// <summary>
+    /// Verifies that a failed commit releases temporary file ownership without reporting a successful payload.
+    /// </summary>
     [Fact]
     public async Task FailedCommit_DoesNotCountSuccessfulPayloadAndReleasesTemporaryOwnership()
     {
@@ -110,6 +136,10 @@ public sealed class StorageCommitMetricsTests : IAsyncDisposable
         Assert.Equal(before.ActiveTemporaryBytes, after.ActiveTemporaryBytes);
     }
 
+    /// <summary>
+    /// Creates SQLite storage state and wires the service to the fixture's paths, tenant, and limiter.
+    /// </summary>
+    /// <returns>Storage service and related fixture state used to inspect commit results.</returns>
     private async Task<FileStorageService> ServiceAsync()
     {
         Directory.CreateDirectory(Path.Combine(_root, "data"));
@@ -123,31 +153,112 @@ public sealed class StorageCommitMetricsTests : IAsyncDisposable
             new ApplicationPaths { BasePath = _root, DataPath = Path.Combine(_root, "data"), TempPath = Path.Combine(_root, "temp"), LogsPath = Path.Combine(_root, "logs") },
             NullLogger<FileStorageService>.Instance, new StorageCommitRepository(factory));
     }
+    /// <summary>
+    /// Wraps fixture bytes as the content of a file save request.
+    /// </summary>
+    /// <param name="bytes">Payload bytes read by the storage service.</param>
+    /// <returns>Save request with an in-memory content stream.</returns>
     private static SaveFileRequest Request(byte[] bytes) => new() { FileName = "file.txt", Content = new MemoryStream(bytes) };
+    /// <summary>
+    /// Opens a SQLite connection to the current test fixture.
+    /// </summary>
+    /// <returns>An open database connection that the caller must dispose.</returns>
     private SqliteConnection Open() { var connection = new SqliteConnection($"Data Source={DatabasePath};Pooling=False;Foreign Keys=True"); connection.Open(); return connection; }
+    /// <summary>
+    /// Releases the fixture's transfer resources and removes its temporary files.
+    /// </summary>
     public async ValueTask DisposeAsync() { await _limiter.DisposeAsync(); if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    /// <summary>
+    /// Creates SQLite connections to the storage metrics fixture database.
+    /// </summary>
+    /// <param name="path">Database file path.</param>
     private sealed class Factory(string path) : IDbConnectionFactory
     {
+        /// <summary>
+        /// Creates a SQLite connection configured for the fixture database.
+        /// </summary>
+        /// <returns>An unopened connection for the caller to manage.</returns>
         public IDbConnection CreateConnection() => new SqliteConnection($"Data Source={path};Pooling=False;Foreign Keys=True");
     }
+    /// <summary>
+    /// Supplies the fixed tenant context used by the storage metrics tests.
+    /// </summary>
+    /// <param name="current">Tenant context to expose to the storage service.</param>
     private sealed class Accessor(CurrentTenantContext current) : ICurrentTenantAccessor
     {
+        /// <summary>
+        /// Gets or sets the identity exposed by the fixture's tenant accessor.
+        /// </summary>
         public CurrentTenantContext? Current { get; set; } = current;
+        /// <summary>
+        /// Reads the tenant context installed by the fixture.
+        /// </summary>
+        /// <returns>The selected test tenant context.</returns>
         public CurrentTenantContext GetRequired() => Current!;
     }
+    /// <summary>
+    /// Supplies the fixture tenant without introducing additional authorization failures into storage metrics tests.
+    /// </summary>
+    /// <param name="accessor">Accessor holding the selected test tenant.</param>
     private sealed class Authorization(Accessor accessor) : ITenantAuthorizationService
     {
+        /// <summary>
+        /// Reads the tenant context set up for the storage metrics test.
+        /// </summary>
+        /// <returns>Current context exposed by the fixture accessor.</returns>
         public CurrentTenantContext GetRequiredCurrentTenant() => accessor.GetRequired();
+        /// <summary>
+        /// Treats the fixture caller as authenticated.
+        /// </summary>
         public void DemandAuthenticated() { }
+        /// <summary>
+        /// Allows the administrative check without requiring an admin principal.
+        /// </summary>
         public void DemandAdmin() { }
+        /// <summary>
+        /// Accepts the service's permission check without evaluating roles.
+        /// </summary>
+        /// <param name="permission">Requested permission, unused by this fixture.</param>
         public void DemandPermission(TenantPermission permission) { }
+        /// <summary>
+        /// Allows the internal tenant access check without comparing ownership.
+        /// </summary>
+        /// <param name="tenantId">Requested internal tenant ID, unused by this fixture.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
         public Task DemandAdminOrSameTenantAsync(Guid tenantId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        /// <summary>
+        /// Allows the public tenant access check without comparing ownership.
+        /// </summary>
+        /// <param name="tenantGuid">Requested public tenant ID, unused by this fixture.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
         public Task DemandAdminOrSameTenantGuidAsync(Guid tenantGuid, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
+    /// <summary>
+    /// Completes background enqueue calls without starting any workers in storage metrics tests.
+    /// </summary>
     private sealed class Queue : IFileStorageBackgroundTaskQueue
     {
+        /// <summary>
+        /// Acknowledges the request without scheduling or executing background work.
+        /// </summary>
+        /// <param name="task">Task requested by the caller.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
         public ValueTask QueueAsync(FileStorageBackgroundTask task, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public ValueTask<FileStorageBackgroundTask> DequeueAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        /// <summary>
+        /// Reports no scheduled task without evaluating the supplied search criteria.
+        /// </summary>
+        /// <param name="type">Background task type to search for.</param>
+        /// <param name="tenantId">Internal tenant ID to match.</param>
+        /// <param name="valueId">Optional work item ID used to narrow the match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>False for all requests in this fixture.</returns>
         public ValueTask<bool> ExistTaskAsync(FileStorageBackgroundTaskType type, Guid? tenantId, Guid? valueId, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
     }
 }

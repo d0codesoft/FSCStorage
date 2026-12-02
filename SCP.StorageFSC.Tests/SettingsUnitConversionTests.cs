@@ -1,9 +1,21 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.webui.Models;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises exact conversion between displayed transfer units and canonical byte counts.
+/// </summary>
 public sealed class SettingsUnitConversionTests
 {
+    /// <summary>
+    /// Verifies that formatting and parsing in each supported unit preserves the supplied byte count.
+    /// </summary>
+    /// <param name="value">Canonical number of bytes to format and parse.</param>
     [Theory]
     [InlineData(1L)]
     [InlineData(524288L)]
@@ -20,6 +32,12 @@ public sealed class SettingsUnitConversionTests
         }
     }
 
+    /// <summary>
+    /// Verifies that accepted decimal input produces the exact integer byte count.
+    /// </summary>
+    /// <param name="text">Decimal text to parse.</param>
+    /// <param name="unit">Unit applied to the input.</param>
+    /// <param name="expected">Expected byte count after conversion.</param>
     [Theory]
     [InlineData("0.5", ByteDisplayUnit.MiB, 524288L)]
     [InlineData("1.25", ByteDisplayUnit.MiB, 1310720L)]
@@ -32,6 +50,11 @@ public sealed class SettingsUnitConversionTests
         Assert.Equal(expected, actual);
     }
 
+    /// <summary>
+    /// Verifies that nonnumeric input and values that do not represent whole bytes fail validation.
+    /// </summary>
+    /// <param name="text">Text presented to the byte parser.</param>
+    /// <param name="unit">Unit applied to the input.</param>
     [Theory]
     [InlineData("0.1", ByteDisplayUnit.Bytes)]
     [InlineData("1.0000000000000000000000000000001", ByteDisplayUnit.Bytes)]
@@ -48,6 +71,9 @@ public sealed class SettingsUnitConversionTests
         Assert.False(string.IsNullOrWhiteSpace(error));
     }
 
+    /// <summary>
+    /// Verifies that the provided minimum and maximum byte counts are inclusive and enforced without rounding.
+    /// </summary>
     [Fact]
     public void ServerCapabilities_AreUsedAsExactInclusiveBounds()
     {

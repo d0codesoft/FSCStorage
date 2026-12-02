@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Common;
 using scp.filestorage.Data.Models;
 using scp.filestorage.Services;
@@ -10,6 +15,7 @@ namespace SCP.StorageFSC.Services;
 
 public sealed partial class FileStorageService : IStagedFileStorageService
 {
+    /// <inheritdoc />
     public async Task<SaveFileResult> SaveFileAsync(SaveFileRequest request, CancellationToken cancellationToken = default)
     {
         _tenantAuthorizationService.DemandPermission(TenantPermission.Write);
@@ -74,6 +80,7 @@ public sealed partial class FileStorageService : IStagedFileStorageService
     // Compatibility path for trusted server callers with an unverified file path. It copies and
     // verifies once into owned staging; no caller can supply digests or publish mutable content.
     // Unlinked registrations have zero tenant references and are eligible for orphan cleanup.
+    /// <inheritdoc />
     public async Task<StoredFile> StoreTemporaryFileAsync(string tempFilePath, string originalFileName, string? contentType,
         CancellationToken cancellationToken = default)
     {
@@ -86,6 +93,7 @@ public sealed partial class FileStorageService : IStagedFileStorageService
         return result.StoredFile;
     }
 
+    /// <inheritdoc />
     async Task<StorageCommitResult> IStagedFileStorageService.CommitMultipartAsync(MultipartUploadSession session,
         StagedFile staged, CancellationToken cancellationToken)
     {
@@ -100,8 +108,21 @@ public sealed partial class FileStorageService : IStagedFileStorageService
         return result;
     }
 
+    /// <summary>
+    /// Gets the directory for validated upload artifacts under temporary storage.
+    /// </summary>
     private string StagingRoot => Path.Combine(_options.TempPath, "staging");
 
+    /// <summary>
+    /// Commits staged content and records outcome, byte count, duration, and deduplication metrics.
+    /// </summary>
+    /// <param name="staged">Verified artifact with the staged bytes, size, and content fingerprints.</param>
+    /// <param name="originalFileName">Name associated with the uploaded content.</param>
+    /// <param name="contentType">Supplied media type, or null to use content detection.</param>
+    /// <param name="link">Tenant-file association to persist, or null when storing an unlinked object.</param>
+    /// <param name="multipartUploadId">Multipart session to finalize atomically with the storage commit, or null for other uploads.</param>
+    /// <param name="cancellationToken">Token used to cancel the operation.</param>
+    /// <returns>The committed physical object and any tenant-file link.</returns>
     private async Task<StorageCommitResult> CommitStagedAsync(StagedFile staged, string originalFileName, string? contentType,
         TenantFile? link, Guid? multipartUploadId, CancellationToken cancellationToken)
     {
@@ -122,6 +143,17 @@ public sealed partial class FileStorageService : IStagedFileStorageService
         }
     }
 
+    /// <summary>
+    /// Serializes publication by SHA-256, validates any matching stored object, and publishes bytes before recording references.
+    /// </summary>
+    /// <param name="staged">Verified artifact with the staged bytes, size, and content fingerprints.</param>
+    /// <param name="originalFileName">Name associated with the uploaded content.</param>
+    /// <param name="contentType">Supplied media type, or null to use content detection.</param>
+    /// <param name="link">Tenant-file association to persist, or null when storing an unlinked object.</param>
+    /// <param name="multipartUploadId">Multipart session to finalize atomically with the storage commit, or null for other uploads.</param>
+    /// <param name="cancellationToken">Token used to cancel the operation.</param>
+    /// <returns>The committed storage object, any tenant-file link, and whether the object was deduplicated.</returns>
+    /// <exception cref="IOException">Stored fingerprint metadata disagrees with the staged artifact or missing compressed content cannot be repaired from raw bytes.</exception>
     private async Task<StorageCommitResult> CommitStagedCoreAsync(StagedFile staged, string originalFileName, string? contentType,
         TenantFile? link, Guid? multipartUploadId, CancellationToken cancellationToken)
     {
@@ -162,6 +194,11 @@ public sealed partial class FileStorageService : IStagedFileStorageService
         return committed;
     }
 
+    /// <summary>
+    /// Sets the measured transfer outcome when an operation holds a transfer lease.
+    /// </summary>
+    /// <param name="slot">The active transfer slot, or null when another component controls transfer metrics.</param>
+    /// <param name="outcome">Outcome to record before releasing the lease.</param>
     private static void SetLeaseOutcome(IAsyncDisposable? slot, TransferOutcome outcome)
     {
         if (slot is TransferLease lease) lease.SetOutcome(outcome);

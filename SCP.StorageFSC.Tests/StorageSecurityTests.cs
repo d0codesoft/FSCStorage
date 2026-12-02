@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -12,8 +17,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises storage path validation, secret file protections, tenant context, and secure handling of network and SQL metadata.
+/// </summary>
 public sealed class StorageSecurityTests
 {
+    /// <summary>
+    /// Verifies that an action requiring a tenant context returns forbidden when none is available.
+    /// </summary>
     [Fact]
     public async Task MissingTenantContext_IsRejectedAsForbidden()
     {
@@ -31,8 +42,14 @@ public sealed class StorageSecurityTests
         Assert.Equal(403, context.Response.StatusCode);
     }
 
+    /// <summary>
+    /// Gets whether Linux-specific assertions should run on the current host.
+    /// </summary>
     public static bool IsLinux => OperatingSystem.IsLinux();
 
+    /// <summary>
+    /// Verifies that writing bootstrap credentials protects the destination and replaces existing credentials atomically.
+    /// </summary>
     [Fact]
     public async Task BootstrapCredentials_AreWrittenPrivatelyAndReplaceAtomically()
     {
@@ -63,6 +80,9 @@ public sealed class StorageSecurityTests
         }
     }
 
+    /// <summary>
+    /// Verifies that the secret key directory has restricted permissions on Linux.
+    /// </summary>
     [Fact(SkipUnless = nameof(IsLinux), Skip = "Requires Linux filesystem permissions.")]
     public void SecretKeyDirectory_IsPrivateOnLinux()
     {
@@ -86,6 +106,10 @@ public sealed class StorageSecurityTests
         }
     }
 
+    /// <summary>
+    /// Verifies that a checksum outside the accepted format cannot be used to build a storage path.
+    /// </summary>
+    /// <param name="checksum">Checksum supplied to the path builder.</param>
     [Theory]
     [InlineData("../../outside")]
     [InlineData("ABC")]
@@ -95,6 +119,10 @@ public sealed class StorageSecurityTests
         Assert.Throws<ArgumentException>(() => FileStoragePathBuilder.BuildStorageRelativePath(checksum, "file.bin"));
     }
 
+    /// <summary>
+    /// Verifies that an unsafe name cannot be used in the managed storage path.
+    /// </summary>
+    /// <param name="fileName">File name supplied to the path builder.</param>
     [Theory]
     [InlineData("file.txt:payload")]
     [InlineData("file.\u0001txt")]
@@ -104,6 +132,9 @@ public sealed class StorageSecurityTests
         Assert.Throws<ArgumentException>(() => FileStoragePathBuilder.BuildStorageRelativePath(new string('A', 64), fileName));
     }
 
+    /// <summary>
+    /// Verifies that client address selection rejects forwarding metadata from an untrusted connection.
+    /// </summary>
     [Fact]
     public void ClientIp_IgnoresForwardingHeadersFromUntrustedPeer()
     {
@@ -119,6 +150,10 @@ public sealed class StorageSecurityTests
         Assert.Equal("RemoteIpAddress", result.Source);
     }
 
+    /// <summary>
+    /// Verifies that SQL logging omits parameter values whether the operation completes or fails.
+    /// </summary>
+    /// <param name="fail">Whether to make the logged SQL operation fail.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -143,11 +178,37 @@ public sealed class StorageSecurityTests
         Assert.Contains(logger.Messages, message => message.Contains("@Value", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Collects log text for assertions that SQL diagnostics do not expose parameter values.
+    /// </summary>
     private sealed class RecordingLogger : ILogger
     {
+        /// <summary>
+        /// Gets the text of captured SQL diagnostic messages.
+        /// </summary>
         public List<string> Messages { get; } = [];
+        /// <summary>
+        /// Accepts scope creation without retaining a logging scope.
+        /// </summary>
+        /// <typeparam name="TState">Type of the scope state supplied by the caller.</typeparam>
+        /// <param name="state">Scope state supplied by the logging caller.</param>
+        /// <returns>Null because this test logger does not track scope state.</returns>
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        /// <summary>
+        /// Enables every level so the test logger can observe events regardless of severity.
+        /// </summary>
+        /// <param name="logLevel">Severity of the log event.</param>
+        /// <returns>True for every log level.</returns>
         public bool IsEnabled(LogLevel logLevel) => true;
+        /// <summary>
+        /// Formats the supplied event and records its text for inspection.
+        /// </summary>
+        /// <typeparam name="TState">Type of the state passed to the formatter.</typeparam>
+        /// <param name="logLevel">Severity of the log event.</param>
+        /// <param name="eventId">Event ID supplied with the message.</param>
+        /// <param name="state">State supplied with the log message.</param>
+        /// <param name="exception">Optional exception associated with the log message.</param>
+        /// <param name="formatter">Function supplied to render the state and exception.</param>
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             => Messages.Add(formatter(state, exception));
     }

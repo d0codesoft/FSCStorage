@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.Extensions.DependencyInjection;
 using scp.filestorage.PdfProcessing;
 using scp.filestorage.PdfProcessing.Data;
@@ -8,8 +13,14 @@ using Docnet.Core.Models;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises PDF raster limits, image resizing and encoding, and preservation of physical page size.
+/// </summary>
 public sealed class PageImageProcessingTests
 {
+    /// <summary>
+    /// Verifies that preflight rejects an oversized PDF raster before invoking native rendering.
+    /// </summary>
     [Fact]
     public async Task AnalyzePdf_RejectsOversizedRasterBeforeNativeRendering()
     {
@@ -32,6 +43,12 @@ public sealed class PageImageProcessingTests
         }
     }
 
+    /// <summary>
+    /// Verifies that image processing writes a JPEG constrained by the requested bounds while preserving aspect ratio and physical page size.
+    /// </summary>
+    /// <param name="grayscale">Whether processing requests grayscale output.</param>
+    /// <param name="maxWidth">Maximum output width in pixels.</param>
+    /// <param name="maxHeight">Maximum output height in pixels.</param>
     [Theory]
     [InlineData(true, 4, 2)]
     [InlineData(false, 4, 2)]
@@ -76,6 +93,9 @@ public sealed class PageImageProcessingTests
         }
     }
 
+    /// <summary>
+    /// Verifies that PDF conversion keeps the physical page dimensions and writes a file that can be opened again.
+    /// </summary>
     [Fact]
     public async Task ConvertPdf_PreservesPageSizeAndProducesReadablePdf()
     {

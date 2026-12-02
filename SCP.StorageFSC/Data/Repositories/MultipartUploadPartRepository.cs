@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Models;
@@ -6,15 +11,26 @@ using System.Data;
 
 namespace scp.filestorage.Data.Repositories
 {
+    /// <summary>
+    /// Stores multipart part layout and verification records in SQLite.
+    /// </summary>
     public sealed class MultipartUploadPartRepository : IMultipartUploadPartRepository
     {
+        /// <summary>
+        /// Factory used to open connections for multipart metadata operations.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the multipart metadata repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory used to open database connections for this repository.</param>
         public MultipartUploadPartRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<Guid> InsertAsync(
             MultipartUploadPart part,
             CancellationToken cancellationToken = default)
@@ -103,6 +119,7 @@ namespace scp.filestorage.Data.Repositories
             return part.Id;
         }
 
+        /// <inheritdoc />
         public async Task<MultipartUploadPart?> GetByIdAsync(
             Guid id,
             CancellationToken cancellationToken = default)
@@ -136,6 +153,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<MultipartUploadPart?> GetBySessionAndPartNumberAsync(
             Guid multipartUploadSessionId,
             int partNumber,
@@ -175,6 +193,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<MultipartUploadPart>> GetBySessionIdAsync(
             Guid multipartUploadSessionId,
             CancellationToken cancellationToken = default)
@@ -210,6 +229,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<int> CountUploadedPartsAsync(
             Guid multipartUploadSessionId,
             CancellationToken cancellationToken = default)
@@ -251,6 +271,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<Guid> UpsertAsync(
             MultipartUploadPart part,
             CancellationToken cancellationToken = default)
@@ -359,6 +380,7 @@ namespace scp.filestorage.Data.Repositories
 
         }
 
+        /// <inheritdoc />
         public async Task<bool> UpdateAsync(
             MultipartUploadPart part,
             CancellationToken cancellationToken = default)
@@ -425,6 +447,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> UpdateStatusAsync(
             Guid id,
             MultipartUploadPartStatus status,
@@ -486,6 +509,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteBySessionIdAsync(
             Guid multipartUploadSessionId,
             CancellationToken cancellationToken = default)
@@ -520,6 +544,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteAsync(
             Guid id,
             CancellationToken cancellationToken = default)
@@ -554,6 +579,9 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Base selection mapping multipart table columns into the metadata model.
+        /// </summary>
         private const string SelectBaseSql = """
             SELECT
                 id AS Id,

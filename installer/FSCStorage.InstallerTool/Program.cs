@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -279,25 +284,42 @@ static void LogOptions(InstallerOptions options)
         options.DnsNames);
 }
 
+/// <summary>Selects loopback HTTP or one of the certificate sources supported by the installer helper.</summary>
 internal enum TransportMode
 {
+    /// <summary>Keeps a loopback HTTP endpoint for a local HTTPS reverse proxy.</summary>
     Http,
+    /// <summary>Uses an existing PFX as the certificate for the HTTPS listener.</summary>
     ExistingPfx,
+    /// <summary>Generates and configures a self-signed certificate for the HTTPS listener.</summary>
     SelfSigned
 }
 
+/// <summary>Holds paths and certificate settings supplied to the installer helper's transport configuration command.</summary>
 internal sealed class InstallerOptions
 {
+    /// <summary>Gets or sets the server installation directory used to locate local application files.</summary>
     public string? InstallDir { get; set; }
+    /// <summary>Gets or sets the explicit application settings file, when provided.</summary>
     public string? AppSettingsPath { get; set; }
+    /// <summary>Gets or sets the selected listener transport and certificate mode.</summary>
     public TransportMode Mode { get; set; } = TransportMode.Http;
+    /// <summary>Gets or sets the source path of the PFX selected for import.</summary>
     public string? ExistingPfxPath { get; set; }
+    /// <summary>Gets or sets the password used to open the existing PFX, if supplied.</summary>
     public string? ExistingPfxPassword { get; set; }
+    /// <summary>Gets or sets the destination path requested for the generated PFX.</summary>
     public string? GeneratedPfxPath { get; set; }
+    /// <summary>Gets or sets the requested password used to protect the generated PFX.</summary>
     public string? GeneratedPfxPassword { get; set; }
+    /// <summary>Gets or sets the requested certificate subject alternative names.</summary>
     public string? DnsNames { get; set; }
+    /// <summary>Gets or sets the Windows service identity whose access is configured for protected files.</summary>
     public string? ServiceAccount { get; set; } = "LocalSystem";
 
+    /// <summary>Consumes option-value pairs and resolves the requested certificate mode.</summary>
+    /// <param name="args">Command arguments used to resolve command options and values.</param>
+    /// <returns>Options reconstructed from the supplied installer arguments.</returns>
     public static InstallerOptions Parse(string[] args)
     {
         var options = new InstallerOptions();

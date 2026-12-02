@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Handlers;
@@ -6,15 +11,26 @@ using System.Data;
 
 namespace SCP.StorageFSC.Data.Repositories
 {
+    /// <summary>
+    /// Queries and updates SQLite API token metadata used by validation and administration.
+    /// </summary>
     public sealed class ApiTokenRepository : IApiTokenRepository
     {
+        /// <summary>
+        /// Factory supplying connections for api token digests, ownership, permissions, and lifecycle metadata.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying SQLite connections for this repository.</param>
         public ApiTokenRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<Guid> InsertAsync(ApiToken token, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(token);
@@ -109,6 +125,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return token.Id;
         }
 
+        /// <inheritdoc />
         public async Task<ApiToken?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -157,6 +174,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<ApiToken?> GetByHashAsync(string tokenHash, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -205,6 +223,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<ApiToken?> GetFirstByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -254,6 +273,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<ApiToken?> GetByNameAsync(string name, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -302,6 +322,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<ApiToken>> GetByTenantIdAsync(Guid tenantId, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -352,6 +373,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<ApiToken>> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -402,6 +424,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<ApiToken>> GetByTenantIdAndUserIdAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -453,6 +476,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> UpdateAsync(ApiToken token, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -519,6 +543,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> UpdateLastUsedAsync(Guid id, DateTime lastUsedUtc, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -561,6 +586,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> UpdateLastUsedAsync(ApiToken token, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -605,6 +631,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> RevokeAsync(Guid id, DateTime revokedUtc, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -647,6 +674,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> RevokeAsync(ApiToken token, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -692,6 +720,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = "DELETE FROM api_tokens WHERE id = @Id;";
@@ -720,6 +749,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> HasAnyAdminTokenAsync(CancellationToken cancellationToken = default)
         {
             const string sql = """

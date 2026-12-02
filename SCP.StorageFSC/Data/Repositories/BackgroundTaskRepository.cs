@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using SCP.StorageFSC.Data.Models;
@@ -5,15 +10,26 @@ using System.Data;
 
 namespace SCP.StorageFSC.Data.Repositories
 {
+    /// <summary>
+    /// Implements transactional insertion, status transitions, and retention for SQLite background task records.
+    /// </summary>
     public sealed class BackgroundTaskRepository : IBackgroundTaskRepository
     {
+        /// <summary>
+        /// Factory supplying connections for the durable queue and tracks execution and retention of background work.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying SQLite connections for this repository.</param>
         public BackgroundTaskRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<Guid> InsertIfNotExistsAsync(
             BackgroundTask task,
             CancellationToken cancellationToken = default)
@@ -103,6 +119,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<BackgroundTask?> GetByTaskIdAsync(
             Guid taskId,
             CancellationToken cancellationToken = default)
@@ -136,6 +153,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<BackgroundTask>> GetActiveAsync(
             CancellationToken cancellationToken = default)
         {
@@ -169,6 +187,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<BackgroundTask>> GetCompletedAsync(
             int limit = 100,
             CancellationToken cancellationToken = default)
@@ -205,6 +224,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public Task<bool> MarkRunningAsync(
             Guid taskId,
             DateTime startedAtUtc,
@@ -233,6 +253,7 @@ namespace SCP.StorageFSC.Data.Repositories
                 cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> MarkCompletedAsync(
             Guid taskId,
             DateTime completedAtUtc,
@@ -265,6 +286,7 @@ namespace SCP.StorageFSC.Data.Repositories
                 cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> MarkFailedAsync(
             Guid taskId,
             DateTime failedAtUtc,
@@ -296,6 +318,7 @@ namespace SCP.StorageFSC.Data.Repositories
                 cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> MarkCanceledAsync(
             Guid taskId,
             DateTime canceledAtUtc,
@@ -328,6 +351,7 @@ namespace SCP.StorageFSC.Data.Repositories
                 cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> ExistsActiveAsync(
             short type,
             Guid? tenantId,
@@ -360,6 +384,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return count > 0;
         }
 
+        /// <inheritdoc />
         public async Task<int> DeleteCompletedOlderThanAsync(
             DateTime cutoffUtc,
             CancellationToken cancellationToken = default)
@@ -394,6 +419,14 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Runs a task status SQL command and wraps persistence errors with the operation context.
+        /// </summary>
+        /// <param name="sql">Statement that changes the task state.</param>
+        /// <param name="parameters">Values bound to the SQL command.</param>
+        /// <param name="operation">Operation description used in persistence error messages.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True if the command updated a task row. Otherwise, false.</returns>
         private async Task<bool> ExecuteStatusUpdateAsync(
             string sql,
             object parameters,
@@ -425,6 +458,11 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Projects a background task into SQL parameters with the enum status represented by its stored numeric value.
+        /// </summary>
+        /// <param name="task">Background task to bind for insertion.</param>
+        /// <returns>Named values for the insert command.</returns>
         private static object ToParameters(BackgroundTask task)
         {
             return new
@@ -448,6 +486,9 @@ namespace SCP.StorageFSC.Data.Repositories
             };
         }
 
+        /// <summary>
+        /// Base SQL projection mapping background task columns into the persisted task model.
+        /// </summary>
         private const string SelectBaseSql = """
             SELECT
                 id AS Id,

@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using fsc_adm_cli.Services;
 using scp_fs_cli.Infrastructure;
 using scp_fs_cli.Services;
@@ -15,8 +20,15 @@ using Fsc.Client;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises CLI endpoint restrictions, certificate validation, and handling of redirect responses during authenticated transfers.
+/// </summary>
 public sealed class ClientTransportSecurityTests
 {
+    /// <summary>
+    /// Verifies that both CLI clients reject addresses outside the permitted transport policy.
+    /// </summary>
+    /// <param name="url">Candidate service URL passed to each client.</param>
     [Theory]
     [InlineData("http://localhost:5770")]
     [InlineData("http://storage.example")]
@@ -29,6 +41,9 @@ public sealed class ClientTransportSecurityTests
         Assert.Throws<ArgumentException>(() => new FscFileStorageClient(new ClientConfig(url, "secret", Guid.NewGuid())));
     }
 
+    /// <summary>
+    /// Verifies that certificate validation fails before either client can transmit credentials to an untrusted endpoint.
+    /// </summary>
     [Fact]
     public async Task Clients_RejectUntrustedCertificateBeforeSendingSecrets()
     {
@@ -51,6 +66,10 @@ public sealed class ClientTransportSecurityTests
         Assert.Equal(0, requestCount);
     }
 
+    /// <summary>
+    /// Verifies that an HTTP redirect does not send the upload body or authentication token to the target.
+    /// </summary>
+    /// <param name="statusCode">Redirect status returned by the original endpoint.</param>
     [Theory]
     [InlineData(302)]
     [InlineData(307)]
@@ -86,6 +105,10 @@ public sealed class ClientTransportSecurityTests
         Assert.Equal(0, targetRequests);
     }
 
+    /// <summary>
+    /// Creates a self-signed certificate so that the transport client can exercise untrusted TLS.
+    /// </summary>
+    /// <returns>Certificate for the test loopback server, owned by the caller.</returns>
     internal static X509Certificate2 CreateCertificate()
     {
         using var rsa = RSA.Create(2048);
@@ -98,6 +121,12 @@ public sealed class ClientTransportSecurityTests
         return X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx), null);
     }
 
+    /// <summary>
+    /// Starts the loopback endpoint that receives transport security requests.
+    /// </summary>
+    /// <param name="certificate">Certificate offered by the HTTPS endpoint.</param>
+    /// <param name="handler">Delegate handling requests that pass the TLS handshake.</param>
+    /// <returns>Started test application that the caller must stop or dispose.</returns>
     internal static async Task<WebApplication> StartServerAsync(X509Certificate2 certificate, RequestDelegate handler)
     {
         var builder = WebApplication.CreateBuilder();
@@ -110,6 +139,11 @@ public sealed class ClientTransportSecurityTests
         return server;
     }
 
+    /// <summary>
+    /// Reads the single address assigned to the test server.
+    /// </summary>
+    /// <param name="server">Application whose hosting address is queried.</param>
+    /// <returns>Listening address as reported after startup.</returns>
     internal static string GetAddress(WebApplication server) => server.Services.GetRequiredService<IServer>()
         .Features.Get<IServerAddressesFeature>()!.Addresses.Single();
 }

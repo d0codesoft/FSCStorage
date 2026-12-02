@@ -1,13 +1,36 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using SCP.StorageFSC.Services;
 using System.Diagnostics.Metrics;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises bounded transfer admission, byte reservations, and refill accounting with controllable time.
+/// </summary>
 public sealed class FileTransferLimiterTests
 {
+    /// <summary>
+    /// Gets the xUnit cancellation token for the current test case.
+    /// </summary>
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+    /// <summary>
+    /// Creates a limiter that uses the same byte rate for both transfer directions and advances on the supplied clock.
+    /// </summary>
+    /// <param name="clock">Clock used for bandwidth refill and scheduling.</param>
+    /// <param name="rate">Rate in bytes per second applied to uploads and downloads.</param>
+    /// <param name="uploads">Maximum concurrent uploads.</param>
+    /// <param name="downloads">Maximum concurrent downloads.</param>
+    /// <returns>Limiter for the current test.</returns>
     private static FileTransferLimiter Create(ManualTransferTimeProvider clock, long rate = 1000, int uploads = 1, int downloads = 1) => new(uploads, downloads, rate, rate, clock);
 
+    /// <summary>
+    /// Verifies that a full transfer direction reports that direction in its admission rejection.
+    /// </summary>
+    /// <param name="upload">Whether to exhaust the upload direction instead of the download direction.</param>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -25,6 +48,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(1, upload ? limiter.GetSnapshot().Upload.ActiveTransfers : limiter.GetSnapshot().Download.ActiveTransfers);
     }
 
+    /// <summary>
+    /// Verifies that using slots for one transfer direction leaves admission available for the other.
+    /// </summary>
     [Fact]
     public async Task Admission_DirectionsAreIndependent()
     {
@@ -35,6 +61,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(1, limiter.GetSnapshot().Download.ActiveTransfers);
     }
 
+    /// <summary>
+    /// Verifies that reapplying an upload limit retains the active slot count.
+    /// </summary>
     [Fact]
     public async Task Update_WhenConcurrencyUnchanged_PreservesActiveUploadSlots()
     {
@@ -44,6 +73,9 @@ public sealed class FileTransferLimiterTests
         await Assert.ThrowsAsync<TransferLimitExceededException>(async () => await limiter.AcquireUploadSlotAsync(Token));
     }
 
+    /// <summary>
+    /// Verifies that lowering concurrency retains both held slots until they are released.
+    /// </summary>
     [Fact]
     public async Task Update_WhenConcurrencyDecreases_PreservesBothExistingSlots()
     {
@@ -58,6 +90,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(1, limiter.GetSnapshot().Upload.ActiveTransfers);
     }
 
+    /// <summary>
+    /// Verifies that raising the concurrency limit makes another slot available immediately.
+    /// </summary>
     [Fact]
     public async Task Update_WhenConcurrencyIncreases_AdmitsAdditionalSlot()
     {
@@ -68,6 +103,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(2, limiter.GetSnapshot().Upload.ActiveTransfers);
     }
 
+    /// <summary>
+    /// Verifies that racing disposal calls return a held slot to the limiter once.
+    /// </summary>
     [Fact]
     public async Task Lease_ConcurrentDisposal_ReleasesExactlyOnce()
     {
@@ -78,6 +116,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(1, limiter.GetSnapshot().Upload.Completed);
     }
 
+    /// <summary>
+    /// Verifies that finishing a lease as failed or canceled records the corresponding outcome.
+    /// </summary>
     [Fact]
     public async Task Lease_RecordsExplicitFailureAndCancellation()
     {
@@ -93,6 +134,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(0, limiter.GetSnapshot().Upload.Completed);
     }
 
+    /// <summary>
+    /// Verifies that a request with canceled admission leaves the active slot count unchanged.
+    /// </summary>
     [Fact]
     public async Task Admission_CancelledToken_DoesNotAcquire()
     {
@@ -103,6 +147,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(0, limiter.GetSnapshot().Upload.Admitted);
     }
 
+    /// <summary>
+    /// Verifies that admission can race with configuration updates without losing held slots or leaking capacity.
+    /// </summary>
     [Fact]
     public async Task UpdatesAndAdmission_Race_LeaveNoLostLeases()
     {
@@ -117,6 +164,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(limiter.GetSnapshot().Upload.Admitted, limiter.GetSnapshot().Upload.Completed);
     }
 
+    /// <summary>
+    /// Verifies that the first byte reservation is limited by both the burst budget and the reservation quantum.
+    /// </summary>
     [Fact]
     public async Task InitialGrant_IsBoundedByBurstAndQuantum()
     {
@@ -128,6 +178,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(0, limiter.GetSnapshot().Download.GrantedBytes);
     }
 
+    /// <summary>
+    /// Verifies that the configured rate accrues half a burst after 50 milliseconds of simulated time.
+    /// </summary>
     [Fact]
     public async Task ContinuousRefill_GrantsHalfBurstAfterFiftyMilliseconds()
     {
@@ -139,6 +192,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(50, next.GrantedBytes);
     }
 
+    /// <summary>
+    /// Verifies that canceling a bandwidth waiter removes it without consuming available byte credit.
+    /// </summary>
     [Fact]
     public async Task Cancellation_RemovesWaitingOperationAndLeavesBudgetUnchanged()
     {
@@ -154,6 +210,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(100, limiter.GetSnapshot().Upload.GrantedBytes);
     }
 
+    /// <summary>
+    /// Verifies that blocked requests receive reservations in arrival order as bandwidth refills.
+    /// </summary>
     [Fact]
     public async Task WaitingOperations_AreServedInFifoOrder()
     {
@@ -171,6 +230,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(100, secondGrant.GrantedBytes);
     }
 
+    /// <summary>
+    /// Verifies that cancellation concurrent with a bandwidth request leaves neither a waiter nor a reservation.
+    /// </summary>
     [Fact]
     public async Task CancellationRacingRegistration_LeavesNoWaitersOrReservations()
     {
@@ -191,6 +253,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(1, limiter.GetSnapshot().Upload.OutstandingReservations);
     }
 
+    /// <summary>
+    /// Verifies that repeated settings application does not add byte credit or allocate extra timers.
+    /// </summary>
     [Fact]
     public async Task NoOpAndRepeatedUpdates_DoNotCreateBandwidthOrTimers()
     {
@@ -208,6 +273,9 @@ public sealed class FileTransferLimiterTests
         using var next = await pending;
     }
 
+    /// <summary>
+    /// Verifies that a waiting request benefits from a higher rate without an immediate reset of its byte budget.
+    /// </summary>
     [Fact]
     public async Task RateIncrease_AffectsExistingWaiterWithoutFreshBucket()
     {
@@ -222,6 +290,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(10, grant.GrantedBytes);
     }
 
+    /// <summary>
+    /// Verifies that reducing the rate lowers existing waiters' maximum grant and caps the bucket.
+    /// </summary>
     [Fact]
     public async Task RateDecrease_ClampsCapacityAndExistingWaiterQuantum()
     {
@@ -236,6 +307,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(10, limiter.GetSnapshot().Upload.BurstCapacityBytes);
     }
 
+    /// <summary>
+    /// Verifies that byte credit accrued before a rate update uses the old rate.
+    /// </summary>
     [Fact]
     public async Task RateUpdate_AccountsElapsedTimeAtPreviousRate()
     {
@@ -249,6 +323,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(50, grant.GrantedBytes);
     }
 
+    /// <summary>
+    /// Verifies that cumulative grants stay within the initial burst plus bytes accrued at a constant rate.
+    /// </summary>
     [Fact]
     public async Task ConstantRate_GrossGrantsObeyBurstPlusElapsedRateEnvelope()
     {
@@ -264,6 +341,9 @@ public sealed class FileTransferLimiterTests
         }
     }
 
+    /// <summary>
+    /// Verifies that cumulative grants stay within the burst and accrued budget across simulated rate changes.
+    /// </summary>
     [Fact]
     public async Task RandomRateChanges_GrossGrantsStayWithinIntegratedBudget()
     {
@@ -287,6 +367,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(0, limiter.GetSnapshot().Upload.OutstandingReservations);
     }
 
+    /// <summary>
+    /// Verifies that after a request receives its grant, delaying its completion leaves later bandwidth requests eligible.
+    /// </summary>
     [Fact]
     public async Task OutstandingGrant_DoesNotHoldFifoHeadWhileClientIsStalled()
     {
@@ -301,6 +384,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(100, limiter.GetSnapshot().Upload.ConsumedBytes);
     }
 
+    /// <summary>
+    /// Verifies that compatibility wait methods divide large requests into grants and draw from the reservation budget.
+    /// </summary>
     [Fact]
     public async Task ExistingWaitMethods_SplitLargeRequestsAndShareReservationBudget()
     {
@@ -318,12 +404,19 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(0, limiter.GetSnapshot().Upload.OutstandingReservations);
     }
 
+    /// <summary>
+    /// Yields to pending continuations until the condition passes or the polling limit is reached, then asserts success.
+    /// </summary>
+    /// <param name="condition">Predicate observing the asynchronous state under test.</param>
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         for (var index = 0; index < 10000 && !condition(); index++) await Task.Yield();
         Assert.True(condition());
     }
 
+    /// <summary>
+    /// Verifies that partially used or stale grants cannot create extra byte credit when completed.
+    /// </summary>
     [Fact]
     public async Task PartialAndStaleCompletion_ChargesUnusedWithoutManufacturingCredits()
     {
@@ -345,6 +438,9 @@ public sealed class FileTransferLimiterTests
         using var last = await pending;
     }
 
+    /// <summary>
+    /// Verifies that racing completion calls settle a byte reservation only once.
+    /// </summary>
     [Fact]
     public async Task Reservation_ConcurrentCompletion_IsAccountedOnce()
     {
@@ -357,6 +453,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(0, limiter.GetSnapshot().Upload.OutstandingBytes);
     }
 
+    /// <summary>
+    /// Verifies that a very low configured rate can still fulfill requests one byte at a time.
+    /// </summary>
     [Fact]
     public async Task VeryLowRate_UsesSingleByteGrantsWithoutDeadlock()
     {
@@ -372,6 +471,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(1, grant.GrantedBytes);
     }
 
+    /// <summary>
+    /// Verifies that elapsed credit calculations remain bounded after a long idle period at the maximum configured rate.
+    /// </summary>
     [Fact]
     public async Task MaximumRateAndLongIdle_DoNotOverflow()
     {
@@ -385,6 +487,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(922337203685477580, limiter.GetSnapshot().Upload.BurstCapacityBytes);
     }
 
+    /// <summary>
+    /// Verifies that grants in flight stay within the limit while progress remains possible around a stalled consumer.
+    /// </summary>
     [Fact]
     public async Task OutstandingGrants_AreBoundedAndStalledGrantDoesNotBlockOthers()
     {
@@ -401,6 +506,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(1, limiter.GetSnapshot().Upload.OutstandingReservations);
     }
 
+    /// <summary>
+    /// Verifies that a bandwidth request is rejected once the waiting queue reaches its limit.
+    /// </summary>
     [Fact]
     public async Task BandwidthQueue_HasExplicitBound()
     {
@@ -416,6 +524,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(0, limiter.GetSnapshot().Upload.WaitingOperations);
     }
 
+    /// <summary>
+    /// Verifies that shutdown settles pending waiters and disposes the upload and download timers.
+    /// </summary>
     [Fact]
     public async Task Shutdown_CompletesWaitersAndDisposesOnlyTwoTimers()
     {
@@ -433,6 +544,9 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(0, limiter.GetSnapshot().Upload.OutstandingReservations);
     }
 
+    /// <summary>
+    /// Verifies that a telemetry callback can read limiter state from another thread during an operation.
+    /// </summary>
     [Fact]
     public async Task MeterCallbacks_CanReadSnapshotFromAnotherThreadWithoutDeadlock()
     {
@@ -465,6 +579,13 @@ public sealed class FileTransferLimiterTests
         Assert.Equal(0, blockedCallbacks);
     }
 
+    /// <summary>
+    /// Verifies that a settings update with an invalid bound leaves the limiter configuration intact.
+    /// </summary>
+    /// <param name="uploads">Proposed concurrent upload limit.</param>
+    /// <param name="downloads">Proposed concurrent download limit.</param>
+    /// <param name="uploadRate">Proposed upload rate in bytes per second.</param>
+    /// <param name="downloadRate">Proposed download rate in bytes per second.</param>
     [Theory]
     [InlineData(0, 1, 1, 1)]
     [InlineData(1, 0, 1, 1)]

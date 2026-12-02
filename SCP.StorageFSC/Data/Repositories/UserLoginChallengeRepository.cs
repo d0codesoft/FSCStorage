@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Models;
@@ -6,15 +11,26 @@ using System.Data;
 
 namespace scp.filestorage.Data.Repositories
 {
+    /// <summary>
+    /// Stores login challenges by token digest and guards pending-challenge mutations against stale state.
+    /// </summary>
     public sealed class UserLoginChallengeRepository : IUserLoginChallengeRepository
     {
+        /// <summary>
+        /// Connection factory for login challenge queries and state changes.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying connections for login challenge queries and state changes.</param>
         public UserLoginChallengeRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<bool> InsertAsync(UserLoginChallenge challenge, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(challenge);
@@ -44,6 +60,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public Task<UserLoginChallenge?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = SelectSql + """
@@ -55,6 +72,7 @@ namespace scp.filestorage.Data.Repositories
             return QuerySingleAsync(sql, new { Id = id }, $"Failed to load user login challenge '{id}'.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<UserLoginChallenge?> GetByTokenHashAsync(string challengeTokenHash, CancellationToken cancellationToken = default)
         {
             const string sql = SelectSql + """
@@ -70,6 +88,7 @@ namespace scp.filestorage.Data.Repositories
                 cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserLoginChallenge>> GetPendingByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             const string sql = SelectSql + """
@@ -110,6 +129,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> UpdateAsync(UserLoginChallenge challenge, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(challenge);
@@ -139,6 +159,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteExpiredAsync(DateTime utcNow, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -171,6 +192,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> RecordFailedAttemptAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -191,6 +213,14 @@ namespace scp.filestorage.Data.Repositories
             catch (SqliteException ex) { throw new RepositoryException("Failed to record login challenge attempt due to database error.", ex); }
         }
 
+        /// <summary>
+        /// Executes a login challenge lookup and wraps provider errors with operation context.
+        /// </summary>
+        /// <param name="sql">SQL query projecting login challenge data.</param>
+        /// <param name="parameters">Values bound to the lookup.</param>
+        /// <param name="errorMessage">Context added to provider or mapping errors.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The matching login challenge, or null when no row matches.</returns>
         private async Task<UserLoginChallenge?> QuerySingleAsync(
             string sql,
             object parameters,
@@ -220,6 +250,11 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Projects a login challenge into SQL bindings, including its status and security stamp.
+        /// </summary>
+        /// <param name="challenge">Login challenge to persist.</param>
+        /// <returns>Named values used by login challenge writes.</returns>
         private static object ToDbParams(UserLoginChallenge challenge) => new
         {
             challenge.Id,
@@ -241,6 +276,9 @@ namespace scp.filestorage.Data.Repositories
             UtcNow = DateTime.UtcNow
         };
 
+        /// <summary>
+        /// Base projection mapping persisted login challenge fields into the model.
+        /// </summary>
         private const string SelectSql = """
             SELECT
                 id AS Id,
@@ -262,6 +300,9 @@ namespace scp.filestorage.Data.Repositories
             FROM user_login_challenges
             """;
 
+        /// <summary>
+        /// Statement inserting a login challenge and its initial security and timing metadata.
+        /// </summary>
         private const string InsertSql = """
             INSERT INTO user_login_challenges
             (
@@ -303,6 +344,9 @@ namespace scp.filestorage.Data.Repositories
             );
             """;
 
+        /// <summary>
+        /// Statement updating a pending login challenge while preserving attempt monotonicity and enforcing completion expiry.
+        /// </summary>
         private const string UpdateSql = """
             UPDATE user_login_challenges
             SET

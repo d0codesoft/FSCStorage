@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Common;
 using SCP.StorageFSC.Data.Models;
 using SCP.StorageFSC.Data.Repositories;
@@ -7,6 +12,15 @@ namespace SCP.StorageFSC.Services;
 /// <summary>The shared exclusion and tombstone protocol for every physical content deletion.</summary>
 internal static class StorageObjectRemoval
 {
+    /// <summary>
+    /// Serializes removal against publication, tombstones the orphan, and attempts to remove its physical bytes.
+    /// </summary>
+    /// <param name="candidate">Stored object selected for orphan cleanup.</param>
+    /// <param name="repository">Repository that checks references and marks the object deleted.</param>
+    /// <param name="paths">Configuration providing the permanent storage root.</param>
+    /// <param name="logger">Logger used for reclamation and retry outcomes.</param>
+    /// <param name="cancellationToken">Token used to cancel the operation.</param>
+    /// <returns>True when physical content was removed. False when the object was still referenced, already absent, or could not be removed.</returns>
     internal static async Task<bool> TryRemoveAsync(StoredFile candidate, IStorageCommitRepository repository,
         ApplicationPaths paths, ILogger logger, CancellationToken cancellationToken)
     {

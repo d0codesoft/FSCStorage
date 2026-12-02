@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Extensions.Logging;
 using scp.filestorage.Data.Schema;
@@ -6,14 +11,35 @@ using System.Reflection;
 
 namespace SCP.StorageFSC.Data
 {
+    /// <summary>
+    /// Discovers and applies versioned database migrations, then seeds default role and settings data.
+    /// </summary>
     public sealed class DbInitializer : IDbInitializer
     {
+        /// <summary>
+        /// Identifier written to the initial metadata row for the file storage schema.
+        /// </summary>
         private const string SchemaName = "FileStorageService";
 
+        /// <summary>
+        /// Factory used to open the database for migration and default data seeding.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
+        /// <summary>
+        /// Instantiated migrations ordered by version and checked for duplicates.
+        /// </summary>
         private readonly IReadOnlyList<IDbSchema> _schemas;
+        /// <summary>
+        /// Logger used for connection failures, schema progression, and initialization errors.
+        /// </summary>
         private readonly ILogger<DbInitializer> _logger;
 
+        /// <summary>
+        /// Initializes a new instance of the database initializer and discovers the migrations from the executing assembly.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying connections for application startup.</param>
+        /// <param name="logger">Logger used to report migration activity.</param>
+        /// <exception cref="InvalidOperationException">The assembly has no eligible schema implementations or defines duplicate schema versions.</exception>
         public DbInitializer(IDbConnectionFactory connectionFactory, ILogger<DbInitializer> logger)
         {
             _connectionFactory = connectionFactory;
@@ -21,6 +47,10 @@ namespace SCP.StorageFSC.Data
             _logger = logger;
         }
 
+        /// <summary>
+        /// Seeds roles and requests the revisioned settings snapshot so missing managed defaults are inserted.
+        /// </summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         public async Task InitializeDefaultValuesAsync(CancellationToken cancellationToken = default)
         {
             using var connection = _connectionFactory.CreateConnection();
@@ -49,6 +79,11 @@ namespace SCP.StorageFSC.Data
             }
         }
 
+        /// <summary>
+        /// Applies database connection settings, creates baseline metadata if absent, and applies all outstanding migrations in a single transaction.
+        /// </summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <exception cref="InvalidOperationException">A schema reports that its migration could not be applied.</exception>
         public async Task InitializeAsync(CancellationToken cancellationToken = default)
         {
             using var connection = _connectionFactory.CreateConnection();
@@ -138,6 +173,11 @@ namespace SCP.StorageFSC.Data
             }
         }
 
+        /// <summary>
+        /// Instantiates concrete schemas with parameterless constructors and checks that their version numbers are unique.
+        /// </summary>
+        /// <returns>Schema instances ordered by version.</returns>
+        /// <exception cref="InvalidOperationException">No schema implementation exists or more than one schema uses a version number.</exception>
         private static IReadOnlyList<IDbSchema> LoadSchemasFromCurrentAssembly()
         {
             var assembly = Assembly.GetExecutingAssembly();
@@ -170,6 +210,11 @@ namespace SCP.StorageFSC.Data
             return schemas;
         }
 
+        /// <summary>
+        /// Configures SQLite write-ahead logging, foreign key checks, synchronization, and cache and temporary storage behavior.
+        /// </summary>
+        /// <param name="connection">Connection on which to execute the SQLite operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         private static async Task ApplyPragmasAsync(
             IDbConnection connection,
             CancellationToken cancellationToken)
@@ -187,6 +232,12 @@ namespace SCP.StorageFSC.Data
                 cancellationToken: cancellationToken));
         }
 
+        /// <summary>
+        /// Queries SQLite metadata for the schema tracking table.
+        /// </summary>
+        /// <param name="connection">Connection on which to execute the SQLite operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True if the metadata table exists. Otherwise, false.</returns>
         private static async Task<bool> DbMetadataTableExistsAsync(
             IDbConnection connection,
             CancellationToken cancellationToken)
@@ -205,6 +256,11 @@ namespace SCP.StorageFSC.Data
             return count > 0;
         }
 
+        /// <summary>
+        /// Creates the table used to track the installed version before applying migrations.
+        /// </summary>
+        /// <param name="connection">Connection on which to execute the SQLite operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         private static async Task CreateMetadataTableAsync(
             IDbConnection connection,
             CancellationToken cancellationToken)
@@ -227,6 +283,11 @@ namespace SCP.StorageFSC.Data
                 cancellationToken: cancellationToken));
         }
 
+        /// <summary>
+        /// Writes the initial schema identity and version-zero tracking row for a new database.
+        /// </summary>
+        /// <param name="connection">Connection on which to execute the SQLite operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         private static async Task InsertInitialMetadataAsync(
             IDbConnection connection,
             CancellationToken cancellationToken)
@@ -270,6 +331,12 @@ namespace SCP.StorageFSC.Data
                 cancellationToken: cancellationToken));
         }
 
+        /// <summary>
+        /// Reads the version stored in the database metadata table.
+        /// </summary>
+        /// <param name="connection">Connection on which to execute the SQLite operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The recorded version, or zero when the version row is absent.</returns>
         private static async Task<int> GetCurrentSchemaVersionAsync(
             IDbConnection connection,
             CancellationToken cancellationToken)
@@ -287,6 +354,13 @@ namespace SCP.StorageFSC.Data
             return version ?? 0;
         }
 
+        /// <summary>
+        /// Stamps the schema version within the transaction that applied its changes.
+        /// </summary>
+        /// <param name="connection">Connection on which to execute the SQLite operation.</param>
+        /// <param name="transaction">Active transaction encompassing the schema and metadata changes.</param>
+        /// <param name="schemaVersion">Version number to record as installed.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         private static async Task UpdateMetadataAsync(
             IDbConnection connection,
             IDbTransaction transaction,

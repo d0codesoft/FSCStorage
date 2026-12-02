@@ -8,4 +8,4 @@ Build the server first. Select a writable destination on another filesystem (for
 dotnet run --project scripts/StoragePublicationVerification/StoragePublicationVerification.csproj -c Release -- E:/project_net/FSCStorage/bin/Release/net11.0/scp.filestorage.dll E:/project_net/FSCStorage/bin
 ```
 
-The server assembly's adjacent dependencies must be present. Do not concurrently rebuild that same assembly while the proof process has it loaded. [Recorded Windows result](../../docs/testing/evidence/storage-cross-volume-20261202.json) complements deterministic paused-copy/failure/cancellation tests; it does not prove Linux execution or power-loss durability.
+Keep the server assembly and its dependencies together. Run the check against a publication that is idle while the process has the assembly loaded. Run it on each target operating system to verify cross-volume behavior there.

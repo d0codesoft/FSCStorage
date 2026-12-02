@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Models;
@@ -6,15 +11,26 @@ using System.Data;
 
 namespace scp.filestorage.Data.Repositories
 {
+    /// <summary>
+    /// Stores account recovery code digests and enforces single-use state when marking a code consumed.
+    /// </summary>
     public sealed class UserRecoveryCodeRepository : IUserRecoveryCodeRepository
     {
+        /// <summary>
+        /// Connection factory for recovery code queries and consumption.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying connections for recovery code queries and consumption.</param>
         public UserRecoveryCodeRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<bool> InsertAsync(UserRecoveryCode code, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(code);
@@ -44,6 +60,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<int> InsertManyAsync(IEnumerable<UserRecoveryCode> codes, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(codes);
@@ -73,6 +90,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserRecoveryCode>> GetUnusedByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             const string sql = SelectSql + """
@@ -107,6 +125,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public Task<UserRecoveryCode?> GetUnusedByHashAsync(Guid userId, string codeHash, CancellationToken cancellationToken = default)
         {
             const string sql = SelectSql + """
@@ -128,6 +147,7 @@ namespace scp.filestorage.Data.Repositories
                 cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> MarkUsedAsync(Guid id, DateTime usedUtc, string? ipAddress, string? userAgent, CancellationToken cancellationToken = default)
         {
             try
@@ -163,6 +183,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<int> DeleteByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             const string sql = "DELETE FROM user_recovery_codes WHERE user_id = @UserId;";
@@ -190,6 +211,14 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Runs a recovery code lookup and adds context to database or mapping failures.
+        /// </summary>
+        /// <param name="sql">SQL query projecting recovery code metadata.</param>
+        /// <param name="parameters">Values to bind to the lookup.</param>
+        /// <param name="errorMessage">Failure context used to identify the lookup operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The matching code record, or null when absent.</returns>
         private async Task<UserRecoveryCode?> QuerySingleAsync(
             string sql,
             object parameters,
@@ -219,6 +248,11 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Projects a recovery code record into parameter values for insertion.
+        /// </summary>
+        /// <param name="code">Recovery code record carrying a digest and usage metadata.</param>
+        /// <returns>Named parameters for recovery code registration.</returns>
         private static object ToDbParams(UserRecoveryCode code) => new
         {
             code.Id,
@@ -232,6 +266,9 @@ namespace scp.filestorage.Data.Repositories
             code.RowVersion
         };
 
+        /// <summary>
+        /// Base SQL projection mapping stored recovery code fields into the model.
+        /// </summary>
         private const string SelectSql = """
             SELECT
                 id AS Id,
@@ -246,6 +283,9 @@ namespace scp.filestorage.Data.Repositories
             FROM user_recovery_codes
             """;
 
+        /// <summary>
+        /// Statement registering the recovery code hash and its usage metadata.
+        /// </summary>
         private const string InsertSql = """
             INSERT INTO user_recovery_codes
             (
@@ -273,6 +313,9 @@ namespace scp.filestorage.Data.Repositories
             );
             """;
 
+        /// <summary>
+        /// Conditional SQL mutation that allows a recovery code to be consumed once.
+        /// </summary>
         private const string MarkUsedSql = """
             UPDATE user_recovery_codes
             SET

@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using SCP.StorageFSC.Data.Repositories;
@@ -6,10 +11,19 @@ using Serilog.Core;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises transfer monitoring history, rate accounting, operational readiness, and sampler lifecycle.
+/// </summary>
 public sealed class TransferMonitoringServiceTests
 {
+    /// <summary>
+    /// Gets the xUnit cancellation token for the current test case.
+    /// </summary>
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    /// <summary>
+    /// Verifies that measured throughput uses consumed body bytes and tracks granted bytes independently.
+    /// </summary>
     [Fact]
     public async Task MeasuredRates_CountConsumedBodyBytesAndKeepGrantedBytesSeparate()
     {
@@ -30,6 +44,9 @@ public sealed class TransferMonitoringServiceTests
         Assert.Equal("Process", snapshot.Scope);
     }
 
+    /// <summary>
+    /// Verifies that long sampling retains a bounded history of actual observations and weights rates by elapsed time.
+    /// </summary>
     [Fact]
     public async Task ThousandSamples_KeepOnlyBoundedRealHistoryWithWeightedRates()
     {
@@ -58,6 +75,9 @@ public sealed class TransferMonitoringServiceTests
         }
     }
 
+    /// <summary>
+    /// Verifies that rate aggregation divides bytes by elapsed time across intervals of different length.
+    /// </summary>
     [Fact]
     public async Task UnequalSampleIntervals_AggregateBytesOverElapsedTime()
     {
@@ -71,6 +91,9 @@ public sealed class TransferMonitoringServiceTests
         Assert.Equal(5, point.UploadBytesPerSecond);
     }
 
+    /// <summary>
+    /// Verifies that sampling without elapsed time does not add synthetic history or produce a nonfinite rate.
+    /// </summary>
     [Fact]
     public async Task ZeroElapsed_DoesNotGenerateSyntheticHistoryOrNonFiniteRate()
     {
@@ -84,6 +107,9 @@ public sealed class TransferMonitoringServiceTests
         Assert.Throws<ArgumentOutOfRangeException>(() => fixture.Monitor.GetSnapshot(86400));
     }
 
+    /// <summary>
+    /// Verifies that monitoring exposes occupied slots and limit reductions without classifying saturation as a readiness failure.
+    /// </summary>
     [Fact]
     public async Task OccupiedSlotsAndDownsize_AreVisibleWithoutMakingReadinessFail()
     {
@@ -100,6 +126,9 @@ public sealed class TransferMonitoringServiceTests
         Assert.Empty(snapshot.Health.ReasonCodes);
     }
 
+    /// <summary>
+    /// Verifies that runtime settings lag degrades readiness until the committed configuration is applied.
+    /// </summary>
     [Fact]
     public async Task PublicationMismatch_DegradesReadinessUntilActualPublicationRecovers()
     {
@@ -118,6 +147,9 @@ public sealed class TransferMonitoringServiceTests
         Assert.Equal("Ready", fixture.Monitor.GetSnapshot().Health.Readiness);
     }
 
+    /// <summary>
+    /// Verifies that cleanup backlog appears in diagnostics and that missing stored content causes readiness to fail.
+    /// </summary>
     [Fact]
     public async Task CleanupBacklog_IsDiagnosticWhileMissingContentBlocksReadiness()
     {
@@ -134,6 +166,9 @@ public sealed class TransferMonitoringServiceTests
         Assert.Contains("StorageIntegrityFailure", missing.ReasonCodes);
     }
 
+    /// <summary>
+    /// Verifies that the sampler caches probe failure and recovery while status polling leaves the filesystem untouched.
+    /// </summary>
     [Fact]
     public async Task FilesystemProbeFailureAndRecovery_AreCachedWithoutScanningOnPoll()
     {
@@ -148,6 +183,9 @@ public sealed class TransferMonitoringServiceTests
         Assert.Equal("Ready", fixture.Monitor.GetSnapshot().Health.Readiness);
     }
 
+    /// <summary>
+    /// Verifies that readiness diagnoses shutdown and stale sampling separately from fully occupied transfer capacity.
+    /// </summary>
     [Fact]
     public async Task ShutdownAndStaleSampler_AreDifferentFromCapacitySaturation()
     {
@@ -161,18 +199,54 @@ public sealed class TransferMonitoringServiceTests
         Assert.Equal("Healthy", fixture.Monitor.GetSnapshot().Health.Liveness);
     }
 
+    /// <summary>
+    /// Owns a monitoring service, transfer limiter, and manual clock with controllable operational state.
+    /// </summary>
     private sealed class Fixture : IAsyncDisposable
     {
+        /// <summary>
+        /// Unique temporary directory containing files created by this test fixture.
+        /// </summary>
         private readonly string _root = Path.Combine(Path.GetTempPath(), "fsc-monitor-" + Guid.NewGuid().ToString("N"));
+        /// <summary>
+        /// Gets the controllable time used by the monitoring sampler and limiter.
+        /// </summary>
         internal ManualTransferTimeProvider Clock { get; } = new();
+        /// <summary>
+        /// Gets the live transfer limiter observed by the monitoring service.
+        /// </summary>
         internal FileTransferLimiter Limiter { get; }
+        /// <summary>
+        /// Gets the coordinator that tracks the committed and published settings revisions.
+        /// </summary>
         internal FileTransferSettingsCoordinator Coordinator { get; }
+        /// <summary>
+        /// Gets the publisher that can inject a runtime settings failure.
+        /// </summary>
         internal Publisher Publisher { get; }
+        /// <summary>
+        /// Gets the shared storage recovery status reported by monitoring.
+        /// </summary>
         internal StorageRecoveryState Recovery { get; } = new();
+        /// <summary>
+        /// Gets the cached integrity status reported by monitoring.
+        /// </summary>
         internal StorageIntegrityState Integrity { get; } = new();
+        /// <summary>
+        /// Gets the simulated application lifetime that signals shutdown to monitoring.
+        /// </summary>
         internal Lifetime Lifetime { get; } = new();
+        /// <summary>
+        /// Gets the isolated application paths queried by monitoring.
+        /// </summary>
         internal ApplicationPaths Paths { get; }
+        /// <summary>
+        /// Gets the service under test, backed by the controlled operational state.
+        /// </summary>
         internal TransferMonitoringService Monitor { get; }
+        /// <summary>
+        /// Initializes the transfer limiter and monitoring service with the test clock and controllable dependencies.
+        /// </summary>
         private Fixture()
         {
             Paths = new() { BasePath = _root, DataPath = Path.Combine(_root, "data"), TempPath = Path.Combine(_root, "temp"), LogsPath = Path.Combine(_root, "logs") };
@@ -182,31 +256,72 @@ public sealed class TransferMonitoringServiceTests
             Coordinator = new(Publisher, NullLogger<FileTransferSettingsCoordinator>.Instance);
             Monitor = new(Limiter, Coordinator, Recovery, Integrity, Lifetime, Paths, NullLogger<TransferMonitoringService>.Instance, Clock);
         }
+        /// <summary>
+        /// Creates the monitoring fixture and applies its initial revision before sampling begins.
+        /// </summary>
+        /// <returns>Initialized fixture, which the caller must dispose.</returns>
         internal static async Task<Fixture> CreateAsync()
         {
             var fixture = new Fixture();
             await fixture.Coordinator.ApplyAsync(new(1, FileTransferSettingsPolicy.ToSettings(FileTransferSettingsPolicy.Defaults)), Token);
             return fixture;
         }
+        /// <summary>
+        /// Releases the fixture's transfer resources and removes its temporary files.
+        /// </summary>
         public async ValueTask DisposeAsync()
         {
             Monitor.Dispose(); Coordinator.Dispose(); await Limiter.DisposeAsync(); Lifetime.Dispose();
             Directory.Delete(_root, recursive: true);
         }
     }
+    /// <summary>
+    /// Delegates settings updates to the real publisher unless the test enables the injected error.
+    /// </summary>
+    /// <param name="inner">Publisher used to apply settings when failure injection is disabled.</param>
     private sealed class Publisher(IFileTransferSettingsPublisher inner) : IFileTransferSettingsPublisher
     {
+        /// <summary>
+        /// Gets or sets whether publication throws the injected I/O error.
+        /// </summary>
         internal bool Fail { get; set; }
+        /// <summary>
+        /// Publishes through the real runtime publisher unless the fixture has enabled a failure.
+        /// </summary>
+        /// <param name="settings">Settings values to apply through the underlying publisher.</param>
+        /// <param name="revision">Revision of the settings to apply.</param>
+        /// <exception cref="IOException">When the test enables the publication failure flag.</exception>
         public void Publish(SCP.StorageFSC.Data.Dto.FileTransferSettingsValues settings, long revision)
         { if (Fail) throw new IOException("Injected publication failure."); inner.Publish(settings, revision); }
     }
+    /// <summary>
+    /// Exposes a cancelable stopping token so monitoring can observe a host shutdown.
+    /// </summary>
     private sealed class Lifetime : IHostApplicationLifetime, IDisposable
     {
+        /// <summary>
+        /// Cancellation source owned by the fake host for the application stopping token.
+        /// </summary>
         private readonly CancellationTokenSource _stopping = new();
+        /// <summary>
+        /// Gets an inert token because this fixture does not simulate startup.
+        /// </summary>
         public CancellationToken ApplicationStarted => CancellationToken.None;
+        /// <summary>
+        /// Gets the token canceled when the test simulates host shutdown.
+        /// </summary>
         public CancellationToken ApplicationStopping => _stopping.Token;
+        /// <summary>
+        /// Gets an inert token because this fixture does not simulate completed shutdown.
+        /// </summary>
         public CancellationToken ApplicationStopped => CancellationToken.None;
+        /// <summary>
+        /// Signals simulated host shutdown by canceling the stopping token.
+        /// </summary>
         public void StopApplication() => _stopping.Cancel();
+        /// <summary>
+        /// Releases the cancellation source used to signal host shutdown.
+        /// </summary>
         public void Dispose() => _stopping.Dispose();
     }
 }

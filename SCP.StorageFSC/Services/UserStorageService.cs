@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using SCP.StorageFSC.Data.Dto;
 using SCP.StorageFSC.Data.Models;
 using SCP.StorageFSC.Data.Repositories;
@@ -10,25 +15,59 @@ using scp.filestorage.Services.Auth;
 
 namespace SCP.StorageFSC.Services
 {
+    /// <summary>Coordinates user administration, tenant ownership, authentication method management, and security audit access.</summary>
     public sealed class UserStorageService : IUserStorageService
     {
+        /// <summary>Repository used to load and update tenants owned by a user.</summary>
         private readonly ITenantRepository _tenantRepository;
+        /// <summary>Repository used to list and manage a user's API tokens.</summary>
         private readonly IApiTokenRepository _apiTokenRepository;
+        /// <summary>Repository storing user accounts and profile details.</summary>
         private readonly IUserRepository _userRepository;
+        /// <summary>Repository used to manage persisted administrator role assignments.</summary>
         private readonly IUserRoleRepository _userRoleRepository;
+        /// <summary>Repository used to manage outstanding second-factor challenges.</summary>
         private readonly IUserTwoFactorChallengeRepository _twoFactorChallengeRepository;
+        /// <summary>Repository supplying user-owned tenant file associations.</summary>
         private readonly ITenantFileRepository _tenantFileRepository;
+        /// <summary>Repository supplying backing file details for tenant file responses.</summary>
         private readonly IStoredFileRepository _storedFileRepository;
+        /// <summary>Repository recording deleted tenants for deferred cleanup.</summary>
         private readonly IDeletedTenantRepository _deletedTenantRepository;
+        /// <summary>Service creating password hashes for account changes.</summary>
         private readonly IPasswordHashService _passwordHashService;
+        /// <summary>Repository storing enrolled second-factor methods.</summary>
         private readonly IUserTwoFactorMethodRepository _twoFactorMethodRepository;
+        /// <summary>Repository storing second-factor recovery code state.</summary>
         private readonly IUserRecoveryCodeRepository _recoveryCodeRepository;
+        /// <summary>Service hashing verification and recovery codes.</summary>
         private readonly IAuthenticationHashService _authenticationHashService;
+        /// <summary>Service recording or reading authentication security events.</summary>
         private readonly IUserAuthenticationAuditService _userAuthenticationAuditService;
+        /// <summary>Transport for delivering email verification codes.</summary>
         private readonly IOneTimeCodeSender _oneTimeCodeSender;
+        /// <summary>Accessor used to identify and authorize the current request principal.</summary>
         private readonly IHttpContextAccessor _httpContextAccessor;
+        /// <summary>Logger for user-management activity.</summary>
         private readonly ILogger<UserStorageService> _logger;
 
+        /// <summary>Initializes user management and its tenant, authentication, and authorization dependencies.</summary>
+        /// <param name="tenantRepository">Repository for user-owned tenants.</param>
+        /// <param name="apiTokenRepository">Repository for user API tokens.</param>
+        /// <param name="userRepository">Repository for accounts and profile information.</param>
+        /// <param name="userRoleRepository">Repository for user role assignments.</param>
+        /// <param name="twoFactorChallengeRepository">Repository for outstanding second-factor challenges.</param>
+        /// <param name="tenantFileRepository">Repository for tenant file associations.</param>
+        /// <param name="storedFileRepository">Repository for backing file details.</param>
+        /// <param name="deletedTenantRepository">Repository for deferred deleted-tenant cleanup.</param>
+        /// <param name="passwordHashService">Service for creating password hashes.</param>
+        /// <param name="twoFactorMethodRepository">Repository for enrolled second factors.</param>
+        /// <param name="recoveryCodeRepository">Repository for recovery code state.</param>
+        /// <param name="authenticationHashService">Service for hashing authentication codes.</param>
+        /// <param name="userAuthenticationAuditService">Service for authentication audit events.</param>
+        /// <param name="oneTimeCodeSender">Sender for one-time codes.</param>
+        /// <param name="httpContextAccessor">Accessor for the authenticated request principal.</param>
+        /// <param name="logger">Logger for user management activity.</param>
         public UserStorageService(
             ITenantRepository tenantRepository,
             IApiTokenRepository apiTokenRepository,
@@ -65,6 +104,9 @@ namespace SCP.StorageFSC.Services
             _logger = logger;
         }
 
+        /// <summary>Adds available owner name, email, and activity state to a tenant response.</summary>
+        /// <param name="tenantDto">Tenant response whose owner fields are populated.</param>
+        /// <param name="cancellationToken">Token used to cancel owner lookup.</param>
         private async Task FillUserInformationToDtoTenant(TenantDto tenantDto, CancellationToken cancellationToken)
         {
             var user = await _userRepository.GetByIdAsync(tenantDto.UserId, cancellationToken);
@@ -76,6 +118,7 @@ namespace SCP.StorageFSC.Services
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserTenantsDto>> GetUsersWithTenantsAsync(
             CancellationToken cancellationToken = default)
         {
@@ -128,6 +171,7 @@ namespace SCP.StorageFSC.Services
                 .ToList();
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserManagementDto>> GetUsersAsync(
             CancellationToken cancellationToken = default)
         {
@@ -211,6 +255,7 @@ namespace SCP.StorageFSC.Services
                 .ToList();
         }
 
+        /// <inheritdoc />
         public async Task<UserManagementDto> CreateUserAsync(
             CreateUserRequest request,
             CancellationToken cancellationToken = default)
@@ -273,6 +318,7 @@ namespace SCP.StorageFSC.Services
             return await GetUserManagementAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<UserManagementDto?> GetUserAsync(
             Guid userId,
             CancellationToken cancellationToken = default)
@@ -283,6 +329,7 @@ namespace SCP.StorageFSC.Services
             return user is null ? null : await GetUserManagementAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<UserManagementDto?> UpdateUserAsync(
             Guid userId,
             UpdateUserRequest request,
@@ -291,6 +338,7 @@ namespace SCP.StorageFSC.Services
             return await UpdateUserProfileAsync(userId, request, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<UserManagementDto?> UpdateUserProfileAsync(
             Guid userId,
             UpdateUserProfileRequest request,
@@ -349,6 +397,7 @@ namespace SCP.StorageFSC.Services
             return await GetUserManagementAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> SetUserBlockedAsync(
             Guid userId,
             bool isBlocked,
@@ -377,16 +426,19 @@ namespace SCP.StorageFSC.Services
             return updated;
         }
 
+        /// <inheritdoc />
         public async Task<bool> ActivateUserAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             return await SetUserActiveAsync(userId, true, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeactivateUserAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             return await SetUserActiveAsync(userId, false, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> LockUserAsync(
             Guid userId,
             DateTime lockedUntilUtc,
@@ -408,6 +460,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> UnlockUserAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -426,6 +479,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> ResetFailedLoginCountAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -441,6 +495,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> ResetUserPasswordAsync(
             Guid userId,
             ResetUserPasswordRequest request,
@@ -467,6 +522,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> ExpireUserPasswordAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -482,6 +538,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> ChangeUserEmailAsync(Guid userId, string email, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -507,6 +564,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> SendUserEmailConfirmationAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -548,6 +606,7 @@ namespace SCP.StorageFSC.Services
             return true;
         }
 
+        /// <inheritdoc />
         public async Task<bool> ConfirmUserEmailAsync(Guid userId, string code, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -617,6 +676,7 @@ namespace SCP.StorageFSC.Services
             return true;
         }
 
+        /// <inheritdoc />
         public async Task<bool> SetUserEmailConfirmedAsync(Guid userId, bool confirmed, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -642,6 +702,7 @@ namespace SCP.StorageFSC.Services
             return updated;
         }
 
+        /// <inheritdoc />
         public async Task<bool> ChangeUserPhoneAsync(Guid userId, string phoneNumber, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -661,6 +722,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> SetUserPhoneConfirmedAsync(Guid userId, bool confirmed, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -675,6 +737,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<UserTwoFactorStatusDto?> GetUserTwoFactorStatusAsync(
             Guid userId,
             CancellationToken cancellationToken = default)
@@ -708,6 +771,7 @@ namespace SCP.StorageFSC.Services
             };
         }
 
+        /// <inheritdoc />
         public async Task<bool> EnableUserTwoFactorAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -727,6 +791,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> DisableUserTwoFactorAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -753,6 +818,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> SetUserPreferredTwoFactorMethodAsync(
             Guid userId,
             SetPreferredTwoFactorMethodRequest request,
@@ -770,6 +836,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> SetUserTwoFactorRequiredForEveryLoginAsync(
             Guid userId,
             bool required,
@@ -787,6 +854,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> ResetUserTwoFactorAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -813,6 +881,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<string[]> RegenerateUserRecoveryCodesAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -842,6 +911,7 @@ namespace SCP.StorageFSC.Services
             return codes;
         }
 
+        /// <inheritdoc />
         public async Task<bool> RefreshUserSecurityStampAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -856,6 +926,7 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserSessionDto>?> GetUserSessionsAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -864,6 +935,7 @@ namespace SCP.StorageFSC.Services
                 : [];
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserLoginHistoryDto>?> GetUserLoginHistoryAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -886,6 +958,7 @@ namespace SCP.StorageFSC.Services
             ];
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserSecurityEventDto>?> GetUserSecurityEventsAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -911,11 +984,16 @@ namespace SCP.StorageFSC.Services
                 .ToList();
         }
 
+        /// <summary>Returns the administrator-visible authentication audit for the selected account.</summary>
+        /// <param name="userId">Identifier of the account whose events are requested.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Security events for the account, or null when the account does not exist.</returns>
         public Task<IReadOnlyList<UserSecurityEventDto>?> GetUserAuditAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             return GetUserSecurityEventsAsync(userId, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<bool> IsUserNameUniqueAsync(string name, Guid? excludingUserId = null, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -925,6 +1003,7 @@ namespace SCP.StorageFSC.Services
             return user is null || user.Id == excludingUserId;
         }
 
+        /// <inheritdoc />
         public async Task<bool> IsUserEmailUniqueAsync(string email, Guid? excludingUserId = null, CancellationToken cancellationToken = default)
         {
             EnsureAdmin();
@@ -936,6 +1015,7 @@ namespace SCP.StorageFSC.Services
             return user is null || user.Id == excludingUserId;
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteUserAsync(
             Guid userId,
             CancellationToken cancellationToken = default)
@@ -980,6 +1060,11 @@ namespace SCP.StorageFSC.Services
             return deleted;
         }
 
+        /// <summary>Requires administrator access and updates whether the specified account is active.</summary>
+        /// <param name="userId">Identifier of the account to update.</param>
+        /// <param name="isActive">New activity flag for the account.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Whether an account was found and the update completed.</returns>
         private async Task<bool> SetUserActiveAsync(
             Guid userId,
             bool isActive,
@@ -1007,6 +1092,9 @@ namespace SCP.StorageFSC.Services
             return await _userRepository.UpdateAsync(user, cancellationToken);
         }
 
+        /// <summary>Formats an audit description with the event type, outcome, address, and available failure reason.</summary>
+        /// <param name="notification">Authentication notification to describe.</param>
+        /// <returns>Display text for the security event.</returns>
         private static string BuildSecurityEventDescription(UserAuthenticationNotificationDto notification)
         {
             var status = notification.IsSuccess ? "succeeded" : "failed";
@@ -1017,6 +1105,8 @@ namespace SCP.StorageFSC.Services
             return $"{notification.EventType} {status}. IP: {notification.ClientIp}.{reason}";
         }
 
+        /// <summary>Generates a recovery code using nine cryptographically random bytes.</summary>
+        /// <returns>Lowercase hexadecimal recovery code.</returns>
         private static string CreateRecoveryCode()
         {
             Span<byte> bytes = stackalloc byte[9];
@@ -1024,6 +1114,9 @@ namespace SCP.StorageFSC.Services
             return Convert.ToHexString(bytes).ToLowerInvariant();
         }
 
+        /// <summary>Generates a cryptographically random decimal verification code without leading zeroes.</summary>
+        /// <param name="digits">Positive number of decimal digits.</param>
+        /// <returns>Generated verification code as text.</returns>
         private static string CreateNumericCode(int digits)
         {
             if (digits <= 0)
@@ -1034,17 +1127,22 @@ namespace SCP.StorageFSC.Services
             return System.Security.Cryptography.RandomNumberGenerator.GetInt32(min, max).ToString();
         }
 
+        /// <summary>Requires the current request to carry administrator privileges.</summary>
         private void EnsureAdmin()
         {
             if (!IsCurrentUserAdmin())
                 throw new UnauthorizedAccessException("Administrative token is required.");
         }
 
+        /// <summary>Checks the current request principal for administrator privileges.</summary>
+        /// <returns>True if the principal is an administrator.</returns>
         private bool IsCurrentUserAdmin()
         {
             return _httpContextAccessor.HttpContext?.User?.IsInRole("Admin") == true;
         }
 
+        /// <summary>Reads the authenticated user identifier from the current request.</summary>
+        /// <returns>Valid user identifier carried by the principal.</returns>
         private Guid GetRequiredCurrentUserId()
         {
             var user = _httpContextAccessor.HttpContext?.User
@@ -1056,6 +1154,9 @@ namespace SCP.StorageFSC.Services
             return userId;
         }
 
+        /// <summary>Requires a nonblank account name and trims surrounding whitespace.</summary>
+        /// <param name="name">Submitted user name.</param>
+        /// <returns>Trimmed user name.</returns>
         private static string ValidateUserName(string name)
         {
             if (string.IsNullOrWhiteSpace(name))
@@ -1064,6 +1165,10 @@ namespace SCP.StorageFSC.Services
             return name.Trim();
         }
 
+        /// <summary>Combines an account with its role, tenants, and API token metadata for administrative display.</summary>
+        /// <param name="user">Existing user record to present.</param>
+        /// <param name="cancellationToken">Token used to cancel related repository reads.</param>
+        /// <returns>Administrative account details with associated tenants and tokens.</returns>
         private async Task<UserManagementDto> GetUserManagementAsync(User user, CancellationToken cancellationToken)
         {
             var tenants = await _tenantRepository.GetByUserIdAsync(user.Id, cancellationToken);
@@ -1110,6 +1215,10 @@ namespace SCP.StorageFSC.Services
             };
         }
 
+        /// <summary>Adds or removes the administrator assignment to match the requested state.</summary>
+        /// <param name="userId">Identifier of the account whose role is being adjusted.</param>
+        /// <param name="shouldBeAdmin">Whether the account should hold the administrator role.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         private async Task EnsureAdminRoleAsync(Guid userId, bool shouldBeAdmin, CancellationToken cancellationToken)
         {
             var existingAssignment = await _userRoleRepository.GetByUserIdAndRoleIdAsync(
@@ -1138,6 +1247,9 @@ namespace SCP.StorageFSC.Services
             }
         }
 
+        /// <summary>Checks that administrator access remains available before removing an administrator.</summary>
+        /// <param name="userIdBeingRemoved">Account that would lose administrator access.</param>
+        /// <param name="cancellationToken">Token used to cancel account and role lookups.</param>
         private async Task EnsureMoreThanOneAdminAsync(Guid userIdBeingRemoved, CancellationToken cancellationToken)
         {
             var users = await _userRepository.GetAllAsync(cancellationToken);
@@ -1155,6 +1267,10 @@ namespace SCP.StorageFSC.Services
                 throw new InvalidOperationException("The last administrator account cannot be removed or demoted.");
         }
 
+        /// <summary>Records the tenant for deferred cleanup before deleting the active tenant entry.</summary>
+        /// <param name="tenant">Tenant selected for removal.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Whether the tenant repository deleted the active tenant entry.</returns>
         private async Task<bool> DeleteTenantOwnedDataAsync(Tenant tenant, CancellationToken cancellationToken)
         {
             await _deletedTenantRepository.InsertAsync(new DeletedTenant
@@ -1170,6 +1286,9 @@ namespace SCP.StorageFSC.Services
             return await _tenantRepository.DeleteAsync(tenant.Id, cancellationToken);
         }
 
+        /// <summary>Creates or synchronizes the email second factor when the account has a confirmed address.</summary>
+        /// <param name="user">Account with its current email address and confirmation state.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         private async Task EnsureEmailTwoFactorMethodAsync(User user, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(user.Email) || !user.EmailConfirmed)
@@ -1209,6 +1328,9 @@ namespace SCP.StorageFSC.Services
             await _twoFactorMethodRepository.UpdateAsync(method, cancellationToken);
         }
 
+        /// <summary>Disables an existing email-based second factor for the account.</summary>
+        /// <param name="user">Account whose email second factor is being disabled.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         private async Task DisableEmailTwoFactorMethodAsync(User user, CancellationToken cancellationToken)
         {
             var method = await _twoFactorMethodRepository.GetByUserAndTypeAsync(
@@ -1234,22 +1356,34 @@ namespace SCP.StorageFSC.Services
             user.PreferredTwoFactorMethod = TwoFactorMethodType.None;
         }
 
+        /// <summary>Creates a comparison key by trimming and converting text to invariant uppercase.</summary>
+        /// <param name="value">Non-null text to normalize.</param>
+        /// <returns>Trimmed invariant-uppercase text.</returns>
         private static string Normalize(string value)
         {
             return value.Trim().ToUpperInvariant();
         }
 
+        /// <summary>Creates an invariant uppercase comparison key for a supplied email address.</summary>
+        /// <param name="value">Optional email address.</param>
+        /// <returns>Trimmed uppercase address, or null when blank.</returns>
         private static string? NormalizeEmail(string? value)
         {
             var normalized = NormalizeNullableText(value);
             return normalized is null ? null : normalized.ToUpperInvariant();
         }
 
+        /// <summary>Treats missing and whitespace-only input as null.</summary>
+        /// <param name="value">Optional input text.</param>
+        /// <returns>Trimmed text when present, otherwise null.</returns>
         private static string? NormalizeNullableText(string? value)
         {
             return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         }
 
+        /// <summary>Obscures the local part of an email address for display.</summary>
+        /// <param name="email">Email address to mask.</param>
+        /// <returns>Masked address with its domain retained when available.</returns>
         private static string MaskEmail(string email)
         {
             var atIndex = email.IndexOf('@', StringComparison.Ordinal);
@@ -1263,6 +1397,9 @@ namespace SCP.StorageFSC.Services
             return $"{visibleName}***@{domain}";
         }
 
+        /// <summary>Projects persisted tenant identity, ownership, and status into a response.</summary>
+        /// <param name="tenant">Persisted tenant record.</param>
+        /// <returns>Tenant response before owner enrichment.</returns>
         private static TenantDto MapTenant(Tenant tenant)
         {
             return new TenantDto
@@ -1277,6 +1414,10 @@ namespace SCP.StorageFSC.Services
             };
         }
 
+        /// <summary>Combines token metadata with the current tenant name for user management.</summary>
+        /// <param name="token">Persisted token record.</param>
+        /// <param name="tenantName">Display name of the related tenant.</param>
+        /// <returns>User token metadata response without the usable key.</returns>
         private static UserApiTokenDto MapUserToken(ApiToken token, string tenantName)
         {
             return new UserApiTokenDto

@@ -1,10 +1,20 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace fsc_adm_cli.Infrastructure
 {
+    /// <summary>Loads the protected bootstrap credential document used by the administrative CLI.</summary>
     public static class AdminConfReader
     {
+        /// <summary>Reads and validates the bootstrap credential document before authentication.</summary>
+        /// <param name="path">Path to the protected administrative bootstrap configuration.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Decoded administrative credentials from the protected file.</returns>
         public static async Task<AdminConfModel> ReadAsync(string path, CancellationToken cancellationToken = default)
         {
             if (!File.Exists(path))
@@ -39,6 +49,10 @@ namespace fsc_adm_cli.Infrastructure
         }
     }
 
+    /// <summary>Carries administrative bootstrap credentials read from the local configuration file.</summary>
+    /// <param name="Name">Display name associated with the tenant, account or token record.</param>
+    /// <param name="Key">The command name used by the dispatcher.</param>
+    /// <param name="Password">The password entered for the requested account operation.</param>
     public sealed record AdminConfModel(
         [property: JsonPropertyName("Name")] string? Name,
         [property: JsonPropertyName("Key")] string? Key,

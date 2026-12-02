@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -8,12 +13,28 @@ using System.Diagnostics.Metrics;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Defines the xUnit collection for tests that observe HTTP transfer measurements.
+/// </summary>
 [CollectionDefinition("HTTP transfer observability", DisableParallelization = true)]
 public sealed class HttpTransferObservabilityCollection;
 
+/// <summary>
+/// Exercises metrics outcomes, bounded tag values, and HTTP route selection for transfer observations.
+/// </summary>
 [Collection("HTTP transfer observability")]
 public sealed class TransferHttpMetricsTests
 {
+    /// <summary>
+    /// Verifies that the observed measurement uses the expected operation and outcome labels while omitting request identity.
+    /// </summary>
+    /// <param name="method">Request HTTP method.</param>
+    /// <param name="path">Request route.</param>
+    /// <param name="status">Status reported by the downstream handler.</param>
+    /// <param name="code">Error code returned for this case, if any.</param>
+    /// <param name="operation">Expected transfer operation tag.</param>
+    /// <param name="result">Expected transfer result tag.</param>
+    /// <param name="reason">Expected transfer reason tag.</param>
     [Theory]
     [InlineData("POST", "/api/files", 429, "UploadConcurrencyLimitExceeded", "upload", "rejected", "concurrency")]
     [InlineData("PUT", "/api/multipart/0196a5c2-1a00-7000-8000-000000000101/parts/1", 413, "FileTooLarge", "part", "rejected", "size")]
@@ -41,6 +62,9 @@ public sealed class TransferHttpMetricsTests
         Assert.DoesNotContain(observed.Tags.Values, value => value.Contains("0196", StringComparison.Ordinal) || value.Contains("secret", StringComparison.Ordinal) || value.Contains("private", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Verifies that a failed response body is not classified as a successful HTTP 200 transfer.
+    /// </summary>
     [Fact]
     public async Task MidResponseFailure_IsNotRecordedAsCompleted200()
     {
@@ -54,6 +78,9 @@ public sealed class TransferHttpMetricsTests
         Assert.Equal("storage", observed.Tags["reason"]);
     }
 
+    /// <summary>
+    /// Verifies that administrative and metadata requests outside transfer routes emit no transfer measurement.
+    /// </summary>
     [Fact]
     public async Task OtherAdminAndMetadataRoutes_DoNotCreateTransferMeasurements()
     {
@@ -66,11 +93,26 @@ public sealed class TransferHttpMetricsTests
         Assert.Empty(capture.Events);
     }
 
-    private sealed class StartedResponse : HttpResponseFeature { public override bool HasStarted => true; }
+    /// <summary>
+    /// Reports that response headers already went out before the transfer failure.
+    /// </summary>
+    private sealed class StartedResponse : HttpResponseFeature { /** <summary> Gets a value indicating that response headers have already been sent. </summary> */ public override bool HasStarted => true; }
+    /// <summary>
+    /// Owns the listener and keeps the HTTP transfer event values and tags available for assertions.
+    /// </summary>
     private sealed class Capture : IDisposable
     {
+        /// <summary>
+        /// Listener owned by the capture fixture and limited to HTTP transfer request measurements.
+        /// </summary>
         private readonly MeterListener _listener = new();
+        /// <summary>
+        /// Gets the observed measurement values and their stringified tags.
+        /// </summary>
         internal ConcurrentQueue<(long Value, Dictionary<string, string> Tags)> Events { get; } = new();
+        /// <summary>
+        /// Starts a listener for HTTP transfer request measurements and records subsequent values and tags.
+        /// </summary>
         internal Capture()
         {
             _listener.InstrumentPublished = (instrument, listener) =>
@@ -78,6 +120,9 @@ public sealed class TransferHttpMetricsTests
             _listener.SetMeasurementEventCallback<long>((_, value, tags, _) => Events.Enqueue((value, tags.ToArray().ToDictionary(tag => tag.Key, tag => tag.Value?.ToString() ?? ""))));
             _listener.Start();
         }
+        /// <summary>
+        /// Stops observing HTTP transfer measurements.
+        /// </summary>
         public void Dispose() => _listener.Dispose();
     }
 }

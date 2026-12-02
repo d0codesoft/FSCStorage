@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Security.Cryptography;
 
 namespace scp.filestorage.Security
@@ -8,8 +13,11 @@ namespace scp.filestorage.Security
     /// </summary>
     public static class StrongTokenGenerator
     {
+        /// <summary>Uppercase character group offered by password generation.</summary>
         public const string Uppercase = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        /// <summary>Lowercase character group offered by password generation.</summary>
         public const string Lowercase = "abcdefghijklmnopqrstuvwxyz";
+        /// <summary>Numeric character group offered by password generation.</summary>
         public const string Digits = "0123456789";
 
         /// <summary>
@@ -24,11 +32,15 @@ namespace scp.filestorage.Security
         /// </summary>
         public const string ExtendedSpecial = "_-!.~";
 
+        /// <summary>Alphabet used for random tokens suitable for transport as text.</summary>
         public const string DefaultUrlSafeAlphabet = Uppercase + Lowercase + Digits + UrlSafeSpecial;
 
         /// <summary>
         /// Generates a token from the specified alphabet.
         /// </summary>
+        /// <param name="length">Maximum slice length visible to the caller, measured in bytes.</param>
+        /// <param name="alphabet">Character set used to generate a random token or password.</param>
+        /// <returns>Random secret string using the supplied character set and length.</returns>
         public static string Generate(int length = 40, string? alphabet = null)
         {
             alphabet ??= DefaultUrlSafeAlphabet;
@@ -53,6 +65,13 @@ namespace scp.filestorage.Security
         /// - at least one digit
         /// - at least one special character
         /// </summary>
+        /// <param name="length">Maximum slice length visible to the caller, measured in bytes.</param>
+        /// <param name="requireUppercase">Whether at least one uppercase character is required.</param>
+        /// <param name="requireLowercase">Whether at least one lowercase character is required.</param>
+        /// <param name="requireDigit">Whether at least one numeric character is required.</param>
+        /// <param name="requireSpecial">Whether at least one character from the configured special alphabet is required.</param>
+        /// <param name="specialAlphabet">Character set used when special characters are requested.</param>
+        /// <returns>Random password satisfying the requested required character groups.</returns>
         public static string GenerateStrong(
             int length = 40,
             bool requireUppercase = true,
@@ -118,6 +137,8 @@ namespace scp.filestorage.Security
         /// <summary>
         /// Generates a URL-safe token with required character categories.
         /// </summary>
+        /// <param name="length">Maximum slice length visible to the caller, measured in bytes.</param>
+        /// <returns>Random secret from the URL-safe password alphabet.</returns>
         public static string GenerateUrlSafeStrong(int length = 40)
         {
             return GenerateStrong(
@@ -132,16 +153,23 @@ namespace scp.filestorage.Security
         /// <summary>
         /// Generates a token only for URL-safe scenarios without group guarantees.
         /// </summary>
+        /// <param name="length">Maximum slice length visible to the caller, measured in bytes.</param>
+        /// <returns>Random URL-safe API credential string.</returns>
         public static string GenerateUrlSafe(int length = 40)
         {
             return Generate(length, DefaultUrlSafeAlphabet);
         }
 
+        /// <summary>Selects a character from the supplied alphabet using the cryptographic random generator.</summary>
+        /// <param name="alphabet">Character set used to generate a random token or password.</param>
+        /// <returns>A randomly selected character from the allowed alphabet.</returns>
         private static char GetRandomChar(string alphabet)
         {
             return alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
         }
 
+        /// <summary>Shuffles the generated characters using cryptographically chosen indices.</summary>
+        /// <param name="buffer">Destination buffer for a read, or source buffer for the unsupported write overload.</param>
         private static void Shuffle(Span<char> buffer)
         {
             for (var i = buffer.Length - 1; i > 0; i--)
@@ -151,6 +179,13 @@ namespace scp.filestorage.Security
             }
         }
 
+        /// <summary>Assembles the requested character groups into an alphabet for password generation.</summary>
+        /// <param name="includeUppercase">Whether the password alphabet contains uppercase letters.</param>
+        /// <param name="includeLowercase">Whether the password alphabet contains lowercase letters.</param>
+        /// <param name="includeDigits">Whether the password alphabet contains numeric digits.</param>
+        /// <param name="includeSpecial">Whether the password alphabet contains the supplied punctuation group.</param>
+        /// <param name="specialAlphabet">Character set used when special characters are requested.</param>
+        /// <returns>Combined character groups permitted for generated passwords.</returns>
         private static string BuildAlphabet(
             bool includeUppercase,
             bool includeLowercase,
@@ -177,12 +212,17 @@ namespace scp.filestorage.Security
             return alphabet;
         }
 
+        /// <summary>Rejects a requested secret length outside the generator's accepted range.</summary>
+        /// <param name="length">Maximum slice length visible to the caller, measured in bytes.</param>
         private static void ValidateLength(int length)
         {
             if (length <= 0)
                 throw new ArgumentOutOfRangeException(nameof(length), "Length must be greater than 0.");
         }
 
+        /// <summary>Rejects an invalid alphabet for random character selection.</summary>
+        /// <param name="alphabet">Character set used to generate a random token or password.</param>
+        /// <param name="paramName">API parameter name to include when the supplied alphabet is rejected.</param>
         private static void ValidateAlphabet(string alphabet, string paramName = "alphabet")
         {
             if (string.IsNullOrWhiteSpace(alphabet))

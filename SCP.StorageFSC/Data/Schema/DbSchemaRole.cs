@@ -1,12 +1,31 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using System.Data;
 
 namespace scp.filestorage.Data.Schema
 {
+    /// <summary>
+    /// Seeds built-in roles during database initialization.
+    /// </summary>
     public class DbSchemaRole
     {
+        /// <summary>
+        /// Gets the initialization step name used when reporting failures to seed built-in roles.
+        /// </summary>
         public string Name => "Initial role on Database";
 
+        /// <summary>
+        /// Inserts system role declarations while preserving existing rows.
+        /// </summary>
+        /// <param name="connection">Database connection used for the schema operation.</param>
+        /// <param name="transaction">Optional transaction containing the schema operation.</param>
+        /// <param name="logger">Optional logger for recording seed failures.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True when the seed executes successfully. Otherwise, false.</returns>
         public async Task<bool> ApplyAsync(
             IDbConnection connection,
             IDbTransaction? transaction,
@@ -37,6 +56,9 @@ namespace scp.filestorage.Data.Schema
             return false;
         }
 
+        /// <summary>
+        /// Insert statements that seed built-in roles without replacing existing values.
+        /// </summary>
         private readonly string Sql = """
             INSERT OR IGNORE INTO roles
             (

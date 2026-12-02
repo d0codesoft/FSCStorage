@@ -1,10 +1,23 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Data.Handlers;
 using SCP.StorageFSC.InterfacesService;
 
 namespace SCP.StorageFSC.Data
 {
+    /// <summary>
+    /// Connects database initialization and persisted settings publication to application startup.
+    /// </summary>
     public static class ApplicationInitializationExtensions
     {
+        /// <summary>
+        /// Registers the storage-specific Dapper type handlers in the current process.
+        /// </summary>
+        /// <param name="services">Service collection passed through for startup chaining.</param>
+        /// <returns>The original service collection.</returns>
         public static IServiceCollection RegisterDatabase(this IServiceCollection services)
         {
             DapperTypeHandlers.Register();
@@ -14,6 +27,10 @@ namespace SCP.StorageFSC.Data
         /// <summary>
         /// Initializes the database structure at application startup.
         /// </summary>
+        /// <param name="app">Application whose service provider resolves the database initializer.</param>
+        /// <param name="cancellationToken">Token used to cancel database initialization.</param>
+        /// <returns>The supplied application after applying migrations and seeding defaults.</returns>
+        /// <exception cref="ArgumentNullException">The application is null.</exception>
         public static async Task<WebApplication> InitializeDatabaseAsync(
             this WebApplication app,
             CancellationToken cancellationToken = default)
@@ -44,6 +61,13 @@ namespace SCP.StorageFSC.Data
             return app;
         }
 
+        /// <summary>
+        /// Resolves the settings service in a temporary scope and applies persisted transfer settings.
+        /// </summary>
+        /// <param name="app">Application whose service provider resolves the settings service.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The supplied application after its runtime settings load.</returns>
+        /// <exception cref="ArgumentNullException">The application is null.</exception>
         public static async Task<WebApplication> LoadSystemSettingsAsync(
             this WebApplication app,
             CancellationToken cancellationToken = default)

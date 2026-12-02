@@ -24,7 +24,7 @@ Disable request buffering on every intermediate proxy. Otherwise a proxy can rec
 
 The sample request cap is illustrative: standard uploads retain their own file-size limit, while resumable uploads use independently bounded part requests. A deployment supporting larger configured parts must coordinate its proxy cap with those limits. Do not raise application limits merely to match an overly permissive proxy.
 
-For IIS/ARR, gateways and load balancers, verify their equivalent request-body buffering, response buffering, size caps, idle timeouts and forwarding trust settings using the actual deployed versions. IIS/ARR and load-balancer products were not exercised. The later portable Windows Nginx fixture verified a specific HTTPS frontend-to-verified-HTTPS-upstream streaming profile; see the [network evidence](../testing/evidence/transfer-proxy-20261202.json). That does not verify this illustrative HTTP-upstream configuration, Linux Nginx or another proxy product.
+For IIS/ARR, gateways and load balancers, verify request-body buffering, response buffering, size caps, idle timeouts and forwarding trust settings with the deployed versions. For the Nginx test harness, see the [file transfer verification guide](../testing/file-transfer-verification.md).
 
 After a process restart, previous connections no longer exist and active transfer counters begin at zero. Persisted settings must reload before admitting transfers. This differs from live settings changes, which must preserve existing leases and scheduler state.
 

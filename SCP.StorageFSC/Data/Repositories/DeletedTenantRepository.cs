@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using SCP.StorageFSC.Data.Models;
@@ -5,15 +10,26 @@ using System.Data;
 
 namespace SCP.StorageFSC.Data.Repositories
 {
+    /// <summary>
+    /// Persists tombstone records for deleted tenants and queries work pending storage cleanup.
+    /// </summary>
     public sealed class DeletedTenantRepository : IDeletedTenantRepository
     {
+        /// <summary>
+        /// Factory used to open connections for tenant cleanup metadata.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the deleted tenant repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying the SQLite database connections used by the repository.</param>
         public DeletedTenantRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<bool> InsertAsync(DeletedTenant deletedTenant, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -69,6 +85,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<DeletedTenant>> GetPendingCleanupAsync(CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -111,6 +128,7 @@ namespace SCP.StorageFSC.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<int> MarkCleanupCompletedAsync(
             IReadOnlyCollection<Guid> ids,
             DateTime completedUtc,

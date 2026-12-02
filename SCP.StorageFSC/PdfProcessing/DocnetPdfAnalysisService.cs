@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Docnet.Core;
 using Docnet.Core.Models;
 using SkiaSharp;
@@ -7,17 +12,27 @@ using System.Text.RegularExpressions;
 
 namespace scp.filestorage.PdfProcessing
 {
+    /// <summary>Analyzes PDF page content and rewrites selected pages with the configured raster processor.</summary>
     public sealed class DocnetPdfAnalysisService : IPdfAnalysisService
     {
+        /// <summary>Semaphore that serializes access to the native PDF reader.</summary>
         private static readonly SemaphoreSlim PdfiumLock = new(1, 1);
 
+        /// <summary>Processor that transforms rendered page pixels into JPEG output.</summary>
         private readonly IPageImageProcessingService _imageProcessingService;
 
+        /// <summary>Initializes a new instance of the DocnetPdfAnalysisService class.</summary>
+        /// <param name="imageProcessingService">Processor used to convert rendered pages into JPEG content.</param>
         public DocnetPdfAnalysisService(IPageImageProcessingService imageProcessingService)
         {
             _imageProcessingService = imageProcessingService;
         }
 
+        /// <summary>Loads a PDF, inspects its pages in order and aggregates the per-page findings.</summary>
+        /// <param name="pdfPath">Path to the PDF to inspect or render.</param>
+        /// <param name="options">Optional text and raster heuristics for the document analysis.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Analysis results for all pages in the source document.</returns>
         public async Task<PdfDocumentAnalysisResult> AnalyzeAsync(
             string pdfPath,
             PdfAnalysisOptions? options = null,
@@ -55,6 +70,11 @@ namespace scp.filestorage.PdfProcessing
             }
         }
 
+        /// <summary>Checks whether the selected PDF page exposes extracted text.</summary>
+        /// <param name="pdfPath">Path to the PDF to inspect or render.</param>
+        /// <param name="pageIndex">Zero-based index of the requested PDF page.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True when text extraction identifies text on the requested page.</returns>
         public async Task<bool> PageHasTextAsync(
             string pdfPath,
             int pageIndex,
@@ -69,6 +89,12 @@ namespace scp.filestorage.PdfProcessing
             return result.Pages[pageIndex].HasText;
         }
 
+        /// <summary>Checks the selected page against the raster content heuristics.</summary>
+        /// <param name="pdfPath">Path to the PDF to inspect or render.</param>
+        /// <param name="pageIndex">Zero-based index of the requested PDF page.</param>
+        /// <param name="options">Optional text and raster heuristics for the page analysis.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True when the page passes the image-content heuristic.</returns>
         public async Task<bool> PageHasImageLikeContentAsync(
             string pdfPath,
             int pageIndex,
@@ -82,6 +108,11 @@ namespace scp.filestorage.PdfProcessing
             return result.Pages[pageIndex].HasImageLikeContent;
         }
 
+        /// <summary>Writes a destination PDF using the requested page rendering and image processing options.</summary>
+        /// <param name="inputPdfPath">Path to the existing PDF to convert.</param>
+        /// <param name="outputPdfPath">Path at which to write the transformed PDF.</param>
+        /// <param name="transformOptions">Page selection and image output settings for the conversion.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         public async Task ConvertPdfAsync(
             string inputPdfPath,
             string outputPdfPath,
@@ -165,6 +196,10 @@ namespace scp.filestorage.PdfProcessing
             }
         }
 
+        /// <summary>Applies the text and image-filter settings when deciding whether to process a page.</summary>
+        /// <param name="page">Analysis results used to decide whether to process the page.</param>
+        /// <param name="options">Page selection settings for the requested PDF transformation.</param>
+        /// <returns>True when the page matches the selected transformation options.</returns>
         private static bool ShouldProcessPage(PdfPageAnalysisResult page, PdfTransformOptions options)
         {
             if (options.SkipPagesWithText && page.HasText && !page.LooksLikeScannedPage)
@@ -176,6 +211,11 @@ namespace scp.filestorage.PdfProcessing
             return true;
         }
 
+        /// <summary>Collects extracted text and raster measurements from the specified page.</summary>
+        /// <param name="pdfPath">Path to the PDF to inspect or render.</param>
+        /// <param name="pageIndex">Zero-based index of the requested PDF page.</param>
+        /// <param name="options">Text and raster thresholds used to classify the selected page.</param>
+        /// <returns>Text and raster measurements for the selected page.</returns>
         private static PdfPageAnalysisResult AnalyzePageInternal(
             string pdfPath,
             int pageIndex,
@@ -246,6 +286,13 @@ namespace scp.filestorage.PdfProcessing
             };
         }
 
+        /// <summary>Renders a selected page to a BGRA buffer at the requested resolution after dimension validation.</summary>
+        /// <param name="pdfPath">Path to the PDF to inspect or render.</param>
+        /// <param name="pageIndex">Zero-based index of the requested PDF page.</param>
+        /// <param name="pageWidthPoints">Original PDF page width in points.</param>
+        /// <param name="pageHeightPoints">Original PDF page height in points.</param>
+        /// <param name="targetDpi">Resolution for the rendered page, in dots per inch.</param>
+        /// <returns>Rendered page bytes, raster dimensions and corresponding PDF dimensions.</returns>
         private static RasterPageImage RenderPageToRaster(
             string pdfPath,
             int pageIndex,
@@ -278,6 +325,9 @@ namespace scp.filestorage.PdfProcessing
             };
         }
 
+        /// <summary>Estimates ink coverage and visual complexity from the raster's pixel bytes.</summary>
+        /// <param name="bgraBytes">Rendered page pixels in BGRA byte order.</param>
+        /// <returns>Estimated ink coverage and visual complexity for the sampled raster.</returns>
         private static (double InkCoverage, double VisualComplexity) AnalyzeRasterBytes(byte[] bgraBytes)
         {
             if (bgraBytes.Length < 4)
@@ -321,6 +371,9 @@ namespace scp.filestorage.PdfProcessing
             return (inkCoverage, visualComplexity);
         }
 
+        /// <summary>Adds the processed JPEG to a new page at the supplied page dimensions.</summary>
+        /// <param name="pdf">Output PDF document awaiting the next page.</param>
+        /// <param name="processed">Encoded image and output page dimensions.</param>
         private static void AddJpegPage(SKDocument pdf, ProcessedImageResult processed)
         {
             var canvas = pdf.BeginPage(processed.PageWidthPoints, processed.PageHeightPoints);
@@ -331,6 +384,10 @@ namespace scp.filestorage.PdfProcessing
             pdf.EndPage();
         }
 
+        /// <summary>Converts PDF points and target resolution into a rounded pixel dimension.</summary>
+        /// <param name="points">PDF length measured in points, each one seventy-second of an inch.</param>
+        /// <param name="dpi">Target image resolution in dots per inch.</param>
+        /// <returns>Rounded pixel length at the specified resolution.</returns>
         private static int PointsToPixels(int points, int dpi)
         {
             var pixels = Math.Round(points / 72d * dpi);
@@ -339,12 +396,17 @@ namespace scp.filestorage.PdfProcessing
             return (int)pixels;
         }
 
+        /// <summary>Rejects nonpositive raster dimensions or a pixel count above the allocated-data limit.</summary>
+        /// <param name="width">Requested raster width in pixels.</param>
+        /// <param name="height">Requested raster height in pixels.</param>
         private static void ValidateRasterDimensions(int width, int height)
         {
             if (width <= 0 || height <= 0 || (long)width * height > 32L * 1024 * 1024)
                 throw new InvalidDataException("PDF page exceeds the raster size limit.");
         }
 
+        /// <summary>Checks that the selected PDF path is present and refers to an existing file.</summary>
+        /// <param name="path">Relative service endpoint used for the HTTP request.</param>
         private static void ValidateInputFile(string path)
         {
             if (string.IsNullOrWhiteSpace(path))
@@ -354,6 +416,9 @@ namespace scp.filestorage.PdfProcessing
                 throw new FileNotFoundException("PDF file not found.", path);
         }
 
+        /// <summary>Checks that the page index is within the zero-based document range.</summary>
+        /// <param name="pageIndex">Zero-based index of the requested PDF page.</param>
+        /// <param name="pageCount">Number of pages in the document, used as the exclusive upper bound.</param>
         private static void ValidatePageIndex(int pageIndex, int pageCount)
         {
             if (pageIndex < 0 || pageIndex >= pageCount)

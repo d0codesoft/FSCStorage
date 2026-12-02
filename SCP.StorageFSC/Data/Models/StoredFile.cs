@@ -1,5 +1,13 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace SCP.StorageFSC.Data.Models
 {
+    /// <summary>
+    /// Records whether the stored bytes already use compression or are candidates for compression.
+    /// </summary>
     public enum FilestoreStateCompress : short
     {
         /// <summary>

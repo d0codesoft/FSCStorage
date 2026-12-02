@@ -1,20 +1,37 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
 namespace SCP.StorageFSC.Services;
 
 /// <summary>HTTP outcomes complement admission counters, including requests rejected before admission.</summary>
+/// <param name="next">Next middleware in the request pipeline.</param>
 public sealed class TransferHttpMetricsMiddleware(RequestDelegate next)
 {
+    /// <summary>Private request items key for the failure category selected by request handling.</summary>
     private static readonly object FailureKey = new();
+    /// <summary>Meter publishing bounded-cardinality transfer HTTP observations.</summary>
     private static readonly Meter Meter = new("FSCStorage.TransferHttp", "1.0");
+    /// <summary>Counter of classified transfer HTTP requests.</summary>
     private static readonly Counter<long> Requests = Meter.CreateCounter<long>("fsc.transfer.http.requests", "{request}");
+    /// <summary>Histogram of classified transfer request durations in seconds.</summary>
     private static readonly Histogram<double> Duration = Meter.CreateHistogram<double>("fsc.transfer.http.duration", "s");
+    /// <summary>Number of telemetry writes that raised listener errors.</summary>
     private static long _listenerFailures;
+    /// <summary>Observable counter for exceptions raised by telemetry listeners.</summary>
     private static readonly ObservableCounter<long> ListenerFailures = Meter.CreateObservableCounter("fsc.transfer.http.telemetry.failures", () => Interlocked.Read(ref _listenerFailures));
 
+    /// <summary>Associates an application failure category with the current request for later metrics.</summary>
+    /// <param name="context">HTTP context carrying request-local state.</param>
+    /// <param name="code">Failure category recorded by request handling.</param>
     internal static void MarkError(HttpContext context, string code) => context.Items[FailureKey] = code;
 
+    /// <summary>Runs the next middleware and records outcome and elapsed time for classified transfer requests.</summary>
+    /// <param name="context">HTTP context for the request and response.</param>
     public async Task InvokeAsync(HttpContext context)
     {
         var operation = Classify(context.Request);
@@ -53,6 +70,9 @@ public sealed class TransferHttpMetricsMiddleware(RequestDelegate next)
         }
     }
 
+    /// <summary>Maps recognized HTTP methods and transfer routes to operation categories.</summary>
+    /// <param name="request">HTTP request to classify.</param>
+    /// <returns>Transfer operation label, or null for unrelated routes.</returns>
     private static string? Classify(HttpRequest request)
     {
         var segments = request.Path.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries);

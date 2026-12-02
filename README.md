@@ -11,9 +11,9 @@ FSC Storage is a simple HTTP service for storing files and deleting them by iden
 
 The service is built with ASP.NET Core and is intended to be easy to run as a small standalone file storage component. It supports tenant-aware access, API-token authentication, content deduplication, and administrative endpoints for tenant and token management.
 
-See [TLS deployment](docs/transport-security.md) and [security changes and upgrade notes](doc/security-review.md) before upgrading or deploying.
+See [TLS deployment](docs/transport-security.md) and the [Windows installer guide](installer/README.md) before upgrading or deploying.
 
-Administrators can set shared upload/download bandwidth and parallel-transfer limits in **Settings**, and view real throughput, queues and health in **Transfers**. See [controls and monitoring](docs/architecture/transfer-monitoring.md), [client/error behavior](docs/api/file-transfer-clients.md) and the [acceptance report](docs/testing/file-transfer-final-report.md). MSI production readiness remains blocked by WIX7015; application test success does not imply installer acceptance.
+Administrators can set shared upload/download bandwidth and parallel-transfer limits in **Settings**, and view real throughput, queues and health in **Transfers**. See [controls and monitoring](docs/architecture/transfer-monitoring.md) and [client/error behavior](docs/api/file-transfer-clients.md).
 
 ## Core Principles
 
@@ -107,7 +107,7 @@ Administration uses an authenticated web-user session and applicable administrat
 
 ### Requirements
 
-- .NET 11 SDK for building, or .NET / ASP.NET Core 11 runtimes for framework-dependent deployment; see [migration notes](doc/net11-migration.md).
+- .NET 11 SDK for building, or the .NET 11 and ASP.NET Core 11 runtimes for framework-dependent deployment. The self-contained installer includes the runtime.
 - Write access to the configured `BasePath`, `DataPath`, and `LogsPath`
 
 ### Build

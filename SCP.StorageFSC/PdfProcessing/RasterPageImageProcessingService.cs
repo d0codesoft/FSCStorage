@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.PdfProcessing.Data;
 using scp.filestorage.PdfProcessing.Interfaces;
 using SkiaSharp;
@@ -5,8 +10,14 @@ using System.Runtime.InteropServices;
 
 namespace scp.filestorage.PdfProcessing;
 
+/// <summary>Applies the configured pixel transforms and encodes a JPEG for insertion into a PDF.</summary>
 public sealed class RasterPageImageProcessingService : IPageImageProcessingService
 {
+    /// <summary>Converts the raster input to the requested output dimensions and encodes it as JPEG.</summary>
+    /// <param name="input">Rendered page raster and its original PDF dimensions.</param>
+    /// <param name="options">Output dimensions, color and encoding settings for the transformed page.</param>
+    /// <param name="cancellationToken">Token used to cancel the operation.</param>
+    /// <returns>Encoded page and dimensions to use for writing the output PDF.</returns>
     public Task<ProcessedImageResult> ProcessAsync(
         RasterPageImage input,
         PdfTransformOptions options,

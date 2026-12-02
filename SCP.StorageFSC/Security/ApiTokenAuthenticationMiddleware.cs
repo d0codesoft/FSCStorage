@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Identity;
 using scp.filestorage.Common;
 using scp.filestorage.Security;
@@ -8,13 +13,30 @@ using System.Security.Claims;
 
 namespace SCP.StorageFSC.Security
 {
+    /// <summary>
+    /// Builds a request tenant context from API token claims and enriches downstream logs with resolved request metadata.
+    /// </summary>
     public sealed class ApiTokenAuthenticationMiddleware
     {
+        /// <summary>
+        /// Header through which an administrative token selects a tenant by public identifier.
+        /// </summary>
         private const string TenantIdHeaderName = "X-Tenant-Id";
 
+        /// <summary>
+        /// Downstream middleware invoked after request context enrichment.
+        /// </summary>
         private readonly RequestDelegate _next;
+        /// <summary>
+        /// Logger used when the middleware cannot resolve authentication or tenant metadata.
+        /// </summary>
         private readonly ILogger<ApiTokenAuthenticationMiddleware> _logger;
 
+        /// <summary>
+        /// Initializes a new instance of the API token context middleware.
+        /// </summary>
+        /// <param name="next">Next middleware in the request pipeline.</param>
+        /// <param name="logger">Logger used for token and tenant resolution failures.</param>
         public ApiTokenAuthenticationMiddleware(
             RequestDelegate next,
             ILogger<ApiTokenAuthenticationMiddleware> logger)
@@ -23,6 +45,12 @@ namespace SCP.StorageFSC.Security
             _logger = logger;
         }
 
+        /// <summary>
+        /// Resolves tenant context where applicable and scopes user or tenant log properties to downstream request processing.
+        /// </summary>
+        /// <param name="context">HTTP context of the incoming request.</param>
+        /// <param name="tenantRepository">Repository used to resolve tenant identifiers.</param>
+        /// <param name="apiTokenRepository">Repository used to load the authenticated token record.</param>
         public async Task InvokeAsync(
             HttpContext context,
             ITenantRepository tenantRepository,
@@ -61,10 +89,10 @@ namespace SCP.StorageFSC.Security
         }
 
         /// <summary>
-        /// Creates a log context for the authenticated user, including user ID, admin status, and authentication type.
+        /// Scopes the user identifier and authentication type to logs for an authenticated web session.
         /// </summary>
-        /// <param name="user"></param>
-        /// <returns></returns>
+        /// <param name="user">Request principal, or null if no principal is available.</param>
+        /// <returns>A disposable log scope or a no-op disposable for other requests.</returns>
         private static IDisposable PushUserLogContext(ClaimsPrincipal? user)
         {
             if (user?.Identity?.IsAuthenticated != true)
@@ -86,6 +114,11 @@ namespace SCP.StorageFSC.Security
                 LogContext.PushProperty("AuthType", authType));
         }
 
+        /// <summary>
+        /// Recognizes the Swagger, health, and OpenAPI path prefixes that bypass tenant context enrichment.
+        /// </summary>
+        /// <param name="context">HTTP context of the incoming request.</param>
+        /// <returns>True if the request path has a bypass prefix. Otherwise, false.</returns>
         private static bool ShouldSkip(HttpContext context)
         {
             var path = context.Request.Path.Value ?? string.Empty;
@@ -95,6 +128,13 @@ namespace SCP.StorageFSC.Security
                    || path.StartsWith("/openapi", StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>
+        /// Combines token identity, the active tenant, and effective file permissions for an API token request.
+        /// </summary>
+        /// <param name="context">HTTP context of the incoming request.</param>
+        /// <param name="tenantRepository">Repository used to resolve tenant identifiers.</param>
+        /// <param name="apiTokenRepository">Repository used to load the authenticated token record.</param>
+        /// <returns>Resolved tenant context, or null for other authentication types, missing token identity, or an unavailable tenant.</returns>
         private async Task<CurrentTenantContext?> CreateCurrentTenantContextAsync(
             HttpContext context,
             ITenantRepository tenantRepository,
@@ -144,6 +184,14 @@ namespace SCP.StorageFSC.Security
             return contextTenant;
         }
 
+        /// <summary>
+        /// Looks up the header-selected tenant for administrators or the token-bound tenant for other API callers.
+        /// </summary>
+        /// <param name="context">HTTP context of the incoming request.</param>
+        /// <param name="tenantRepository">Repository used to resolve tenant identifiers.</param>
+        /// <param name="isAdmin">Whether the current token allows selection by the tenant header.</param>
+        /// <param name="fallbackTenantId">Stored token tenant used when a non-administrator lacks a valid tenant claim, or null if unbound.</param>
+        /// <returns>The resolved tenant, or null when the applicable tenant cannot be resolved.</returns>
         private async Task<Data.Models.Tenant?> ResolveTenantAsync(
             HttpContext context,
             ITenantRepository tenantRepository,
@@ -199,6 +247,12 @@ namespace SCP.StorageFSC.Security
             return currentTenant;
         }
 
+        /// <summary>
+        /// Checks individual scope claims for an exact case-insensitive match.
+        /// </summary>
+        /// <param name="user">Principal containing the scope claims.</param>
+        /// <param name="scope">Scope to match against the principal.</param>
+        /// <returns>True if a scope claim matches. Otherwise, false.</returns>
         private static bool HasScope(ClaimsPrincipal user, string scope)
         {
             return user.Claims.Any(x =>

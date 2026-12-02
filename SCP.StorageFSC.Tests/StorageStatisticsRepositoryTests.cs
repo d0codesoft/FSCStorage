@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Handlers;
@@ -7,8 +12,14 @@ using System.Data;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises aggregation of content, tenant usage, and largest-file statistics from persisted records.
+/// </summary>
 public sealed class StorageStatisticsRepositoryTests
 {
+    /// <summary>
+    /// Verifies that the query returns aggregate storage usage, tenant totals, and the largest file entries.
+    /// </summary>
     [Fact]
     public async Task GetAsync_ReturnsStorageTenantAndLargestFileStatistics()
     {
@@ -119,6 +130,10 @@ public sealed class StorageStatisticsRepositoryTests
         }
     }
 
+    /// <summary>
+    /// Creates the fixture tables needed by aggregate storage statistics queries.
+    /// </summary>
+    /// <param name="connection">Database connection on which to create the tables.</param>
     private static async Task CreateSchemaAsync(IDbConnection connection)
     {
         await connection.ExecuteAsync("""
@@ -152,15 +167,29 @@ public sealed class StorageStatisticsRepositoryTests
             """);
     }
 
+    /// <summary>
+    /// Creates database connections for storage statistics tests.
+    /// </summary>
     private sealed class TestConnectionFactory : IDbConnectionFactory
     {
+        /// <summary>
+        /// SQLite connection string used by the fixture connection factory.
+        /// </summary>
         private readonly string _connectionString;
 
+        /// <summary>
+        /// Initializes the statistics connection factory.
+        /// </summary>
+        /// <param name="connectionString">Connection string used for the temporary SQLite database.</param>
         public TestConnectionFactory(string connectionString)
         {
             _connectionString = connectionString;
         }
 
+        /// <summary>
+        /// Creates a SQLite connection configured for the fixture database.
+        /// </summary>
+        /// <returns>An unopened connection for the caller to manage.</returns>
         public IDbConnection CreateConnection()
         {
             return new SqliteConnection(_connectionString);

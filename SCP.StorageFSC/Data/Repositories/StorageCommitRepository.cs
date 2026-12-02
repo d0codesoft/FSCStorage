@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using SCP.StorageFSC.Data.Dto;
@@ -7,8 +12,10 @@ using System.Data;
 namespace SCP.StorageFSC.Data.Repositories;
 
 /// <summary>Database half of the content publication protocol; callers hold the content gate around filesystem work.</summary>
+/// <param name="connections">Factory for connections executing storage metadata transactions.</param>
 public sealed class StorageCommitRepository(IDbConnectionFactory connections) : IStorageCommitRepository
 {
+    /// <inheritdoc />
     public async Task<StoredFile?> FindBySha256Async(string sha256, CancellationToken cancellationToken = default)
     {
         using var connection = connections.CreateConnection();
@@ -16,6 +23,7 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
             new { Sha256 = sha256 }, cancellationToken: cancellationToken));
     }
 
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StoredFile>> GetAllStoredAsync(CancellationToken cancellationToken = default)
     {
         using var connection = connections.CreateConnection();
@@ -23,6 +31,7 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
             cancellationToken: cancellationToken))).AsList();
     }
 
+    /// <inheritdoc />
     public async Task<StorageCommitResult> CommitAsync(StoredFile candidate, TenantFile? link, Guid? multipartUploadId,
         CancellationToken cancellationToken = default)
     {
@@ -135,6 +144,7 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
         }
     }
 
+    /// <inheritdoc />
     public async Task<StoredFile?> DeleteTenantFileAsync(Guid tenantId, Guid fileGuid, CancellationToken cancellationToken = default)
     {
         try
@@ -161,6 +171,7 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
         }
     }
 
+    /// <inheritdoc />
     public async Task<StoredFile?> MarkOrphanDeletedAsync(Guid storedId, CancellationToken cancellationToken = default)
     {
         try
@@ -184,6 +195,16 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
         }
     }
 
+    /// <summary>
+    /// Checks session ownership, state, byte count, and fingerprints while the storage transaction is active.
+    /// </summary>
+    /// <param name="connection">Open database connection executing the operation.</param>
+    /// <param name="transaction">Transaction shared with the rest of the storage metadata updates.</param>
+    /// <param name="uploadId">Public identifier of the session being finalized.</param>
+    /// <param name="link">Tenant link proposed by the commit.</param>
+    /// <param name="stored">Backing object matched to the staged content.</param>
+    /// <param name="cancellationToken">Token used to cancel the operation.</param>
+    /// <exception cref="InvalidOperationException">The session is missing, has an incompatible state, or disagrees with the storage fingerprint.</exception>
     private static async Task ValidateMultipartAsync(IDbConnection connection, IDbTransaction transaction, Guid uploadId, TenantFile link,
         StoredFile stored, CancellationToken cancellationToken)
     {
@@ -202,12 +223,30 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
             throw new InvalidOperationException("The multipart completion fingerprint does not match its session.");
     }
 
+    /// <summary>
+    /// Recalculates an object's reference count from active tenant links.
+    /// </summary>
+    /// <param name="connection">Open database connection executing the operation.</param>
+    /// <param name="transaction">Transaction shared with the rest of the storage metadata updates.</param>
+    /// <param name="storedId">Internal identifier of the backing storage object.</param>
+    /// <param name="nowUtc">UTC timestamp to record with the metadata update.</param>
+    /// <param name="cancellationToken">Token used to cancel the operation.</param>
+    /// <returns>The number of storage object rows updated.</returns>
     private static Task<int> RecountAsync(IDbConnection connection, IDbTransaction transaction, Guid storedId, DateTime nowUtc, CancellationToken cancellationToken) =>
         connection.ExecuteAsync(Command("""
             UPDATE stored_files SET reference_count=(SELECT COUNT(*) FROM tenant_files WHERE stored_file_id=@Id AND is_active=1),
                 updated_utc=@NowUtc,row_version=@Version WHERE id=@Id;
             """, new { Id = storedId, NowUtc = nowUtc, Version = Guid.NewGuid() }, transaction, cancellationToken));
 
+    /// <summary>
+    /// Recalculates one tenant's byte usage from active links to undeleted objects.
+    /// </summary>
+    /// <param name="connection">Open database connection executing the operation.</param>
+    /// <param name="transaction">Transaction shared with the rest of the storage metadata updates.</param>
+    /// <param name="tenantId">Internal identifier restricting the operation to the target tenant.</param>
+    /// <param name="nowUtc">UTC timestamp to record with the usage update.</param>
+    /// <param name="cancellationToken">Token used to cancel the operation.</param>
+    /// <returns>The number of tenant rows updated.</returns>
     private static Task<int> UpdateTenantUsageAsync(IDbConnection connection, IDbTransaction transaction, Guid tenantId, DateTime nowUtc, CancellationToken cancellationToken) =>
         connection.ExecuteAsync(Command("""
             UPDATE tenants SET total_size_bytes=COALESCE((SELECT SUM(sf.file_size) FROM tenant_files tf
@@ -216,24 +255,59 @@ public sealed class StorageCommitRepository(IDbConnectionFactory connections) : 
                 updated_utc=@NowUtc,row_version=@Version WHERE id=@TenantId;
             """, new { TenantId = tenantId, NowUtc = nowUtc, Version = Guid.NewGuid() }, transaction, cancellationToken));
 
+    /// <summary>
+    /// Creates a transaction-bound Dapper command for a metadata operation.
+    /// </summary>
+    /// <param name="sql">SQL statement to execute.</param>
+    /// <param name="parameters">Named SQL parameters, or null for a statement without values.</param>
+    /// <param name="transaction">Transaction shared with the rest of the storage metadata updates.</param>
+    /// <param name="ct">Token used to cancel the command.</param>
+    /// <returns>A Dapper command bound to the transaction and cancellation token.</returns>
     private static CommandDefinition Command(string sql, object? parameters, IDbTransaction transaction, CancellationToken ct) => new(sql, parameters, transaction, cancellationToken: ct);
+    /// <summary>
+    /// Base selection mapping stored-files columns to the backing object model.
+    /// </summary>
     private const string StoredSelect = """
         SELECT id AS Id,sha256 AS Sha256,crc32 AS Crc32,file_size AS FileSize,physical_path AS PhysicalPath,
             original_file_name AS OriginalFileName,content_type AS ContentType,state_compress AS StateCompress,reference_count AS ReferenceCount,
             is_deleted AS IsDeleted,deleted_utc AS DeletedUtc,created_utc AS CreatedUtc,updated_utc AS UpdatedUtc,row_version AS RowVersion FROM stored_files
         """;
+    /// <summary>
+    /// Base selection mapping tenant-files columns to the tenant association model.
+    /// </summary>
     private const string LinkSelect = """
         SELECT id AS Id,tenant_id AS TenantId,stored_file_id AS StoredFileId,file_guid AS FileGuid,file_name AS FileName,
             category AS Category,external_key AS ExternalKey,is_active AS IsActive,deleted_utc AS DeletedUtc,
             created_utc AS CreatedUtc,updated_utc AS UpdatedUtc,row_version AS RowVersion FROM tenant_files
         """;
+    /// <summary>
+    /// Database projection of session identity and integrity checks required during the commit.
+    /// </summary>
     private sealed class MultipartCommitSession
     {
+        /// <summary>
+        /// Gets or initializes the internal identifier of the tenant that owns the session.
+        /// </summary>
         public Guid TenantId { get; init; }
+        /// <summary>
+        /// Gets or initializes the persisted numeric upload status used to verify the completion transition.
+        /// </summary>
         public int Status { get; init; }
+        /// <summary>
+        /// Gets or initializes the expected assembled size in bytes.
+        /// </summary>
         public long TotalFileSize { get; init; }
+        /// <summary>
+        /// Gets or initializes the committed object's identifier, when recorded.
+        /// </summary>
         public Guid? StoredFileId { get; init; }
+        /// <summary>
+        /// Gets or initializes the caller's expected digest, when supplied.
+        /// </summary>
         public string? ExpectedChecksumSha256 { get; init; }
+        /// <summary>
+        /// Gets or initializes the digest recorded on successful assembly, when available.
+        /// </summary>
         public string? FinalChecksumSha256 { get; init; }
     }
 }

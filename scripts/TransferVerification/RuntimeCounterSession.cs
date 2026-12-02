@@ -1,15 +1,30 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+/// <summary>Owns a dotnet-counters collection session for the initial verification server process.</summary>
 internal sealed class RuntimeCounterSession : IAsyncDisposable
 {
+    /// <summary>Collector process attached to the verification server.</summary>
     private readonly Process _collector;
+    /// <summary>Asynchronous drain of collector standard output.</summary>
     private readonly Task<string> _stdout;
+    /// <summary>Asynchronous drain of collector standard error.</summary>
     private readonly Task<string> _stderr;
+    /// <summary>Directory where the collector writes observations and diagnostic logs.</summary>
     private readonly string _workspace;
+    /// <summary>UTC start timestamp recorded in the session report.</summary>
     private readonly DateTime _startedUtc = DateTime.UtcNow;
 
+    /// <summary>Starts one-second System.Runtime counter collection and begins draining the collector logs.</summary>
+    /// <param name="executable">Path to the dotnet-counters executable.</param>
+    /// <param name="serverProcessId">Process identifier of the initial verification server.</param>
+    /// <param name="workspace">Directory for the counter capture and diagnostic artifacts.</param>
     public RuntimeCounterSession(string executable, int serverProcessId, string workspace)
     {
         _workspace = workspace;
@@ -26,6 +41,7 @@ internal sealed class RuntimeCounterSession : IAsyncDisposable
         _stderr = _collector.StandardError.ReadToEndAsync();
     }
 
+    /// <summary>Waits up to ten seconds for collection to end, then records logs and session metadata. Normalizes timestamps in a capture produced without a forced stop.</summary>
     public async ValueTask DisposeAsync()
     {
         var forcedStop = false;

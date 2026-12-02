@@ -1,5 +1,11 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace scp.filestorage.PdfProcessing.Data
 {
+    /// <summary>Configures the text and raster heuristics used for PDF page analysis.</summary>
     public sealed class PdfAnalysisOptions
     {
         /// <summary>

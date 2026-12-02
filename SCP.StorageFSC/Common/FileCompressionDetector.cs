@@ -1,8 +1,14 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Buffers;
 using System.Globalization;
 
 namespace scp.filestorage.Common
 {
+    /// <summary>Classifies whether sampled content is eligible for file compression.</summary>
     public enum FileCompressionDecision
     {
         /// <summary>
@@ -37,8 +43,10 @@ namespace scp.filestorage.Common
         bool IsAlreadyCompressed
     );
 
+    /// <summary>Uses file signatures, extension rules and sampled text to assess compression eligibility.</summary>
     public static class FileCompressionDetector
     {
+        /// <summary>Known extensions classified as candidates without requiring a text heuristic.</summary>
         private static readonly HashSet<string> AlwaysCompressExtensions =
         [
             ".txt", ".log", ".csv", ".json", ".xml", ".html", ".htm",
@@ -46,11 +54,13 @@ namespace scp.filestorage.Common
         ".ini", ".conf", ".config", ".env", ".svg"
         ];
 
+        /// <summary>Extensions that require additional inspection of their content sample.</summary>
         private static readonly HashSet<string> InspectExtensions =
         [
             ".pdf", ".bmp", ".tif", ".tiff", ".rtf"
         ];
 
+        /// <summary>Known extensions classified as not needing compression by extension alone.</summary>
         private static readonly HashSet<string> SkipExtensions =
         [
             ".zip", ".7z", ".rar", ".gz", ".gzip", ".bz2", ".xz", ".zst",
@@ -61,6 +71,10 @@ namespace scp.filestorage.Common
         ".exe", ".dll", ".so", ".dylib"
         ];
 
+        /// <summary>Applies extension and signature rules to the supplied header sample.</summary>
+        /// <param name="fileName">Original file name submitted with the file content.</param>
+        /// <param name="header">Initial content sample examined by the classification rules.</param>
+        /// <returns>The compression decision and evidence for the supplied file sample.</returns>
         public static FileCompressionDetectionResult Detect(
             string? fileName,
             ReadOnlySpan<byte> header)
@@ -122,6 +136,12 @@ namespace scp.filestorage.Common
                 IsAlreadyCompressed: false);
         }
 
+        /// <summary>Reads a bounded stream prefix and evaluates compression eligibility from the sample.</summary>
+        /// <param name="stream">Caller-supplied readable stream from which the header sample is collected.</param>
+        /// <param name="fileName">Original file name submitted with the file content.</param>
+        /// <param name="headerSize">Maximum byte count to read for the classification sample.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Compression decision from the sampled stream content and file name.</returns>
         public static async Task<FileCompressionDetectionResult> DetectAsync(
             Stream stream,
             string? fileName,
@@ -151,6 +171,9 @@ namespace scp.filestorage.Common
             }
         }
 
+        /// <summary>Extracts the suffix used to look up compression rules.</summary>
+        /// <param name="fileName">Original file name submitted with the file content.</param>
+        /// <returns>Normalized extension, or null when no extension is available.</returns>
         private static string? GetNormalizedExtension(string? fileName)
         {
             if (string.IsNullOrWhiteSpace(fileName))
@@ -163,6 +186,9 @@ namespace scp.filestorage.Common
                 : extension.ToLower(CultureInfo.InvariantCulture);
         }
 
+        /// <summary>Recognizes signatures associated with files that are already compressed or need further inspection.</summary>
+        /// <param name="h">Initial file bytes matched against known format signatures.</param>
+        /// <returns>Signature-based compression decision, or null for an unrecognized prefix.</returns>
         private static FileCompressionDetectionResult? DetectByMagicBytes(ReadOnlySpan<byte> h)
         {
             if (h.Length >= 4 && h[..4].SequenceEqual("%PDF"u8))
@@ -266,6 +292,9 @@ namespace scp.filestorage.Common
             }
         }
 
+        /// <summary>Tests sampled bytes for the detector's text-like heuristic.</summary>
+        /// <param name="data">Sampled file bytes evaluated by the text heuristic.</param>
+        /// <returns>True when the sampled bytes match the detector's text criteria.</returns>
         private static bool LooksLikeText(ReadOnlySpan<byte> data)
         {
             if (data.IsEmpty)

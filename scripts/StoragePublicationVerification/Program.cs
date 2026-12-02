@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
@@ -15,10 +20,12 @@ try {
  AssemblyLoadContext.Default.Resolving+=(_,name)=>File.Exists(Path.Combine(Path.GetDirectoryName(assemblyPath)!,name.Name+".dll"))?AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(Path.GetDirectoryName(assemblyPath)!,name.Name+".dll")):null;
  var assembly=AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
  var mover=Activator.CreateInstance(assembly.GetType("SCP.StorageFSC.Services.NativeAtomicFileMover",true)!,true)!;
+ // Check the native rename result first so the fixture exercises the cross-volume publication fallback.
  var nativeProbe=Path.Combine(sourceRoot,"probe");File.WriteAllText(nativeProbe,"probe");
  var moved=(bool)mover.GetType().GetMethod("TryMove")!.Invoke(mover,[nativeProbe,Path.Combine(destinationRoot,"probe")])!;
  if(moved) throw new Exception("Selected directories are on the same native rename volume; cross-volume behavior was not tested.");
  var payload=RandomNumberGenerator.GetBytes(512*1024+17);var stageType=assembly.GetType("scp.filestorage.Common.StagedFile",true)!;
+ // Stage through the built server implementation to verify the production publication path.
  var factory=stageType.GetMethod("CreateAsync",BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic)!;
  var creating=(Task)factory.Invoke(null,[new MemoryStream(payload),sourceRoot,(long)payload.Length,(long?)payload.Length,CancellationToken.None])!;
  await creating;var staged=creating.GetType().GetProperty("Result")!.GetValue(creating)!;

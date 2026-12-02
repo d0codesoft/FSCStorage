@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Common;
 using scp.filestorage.Data.Models;
 using scp.filestorage.Data.Repositories;
@@ -9,14 +14,26 @@ using SCP.StorageFSC.Services;
 
 namespace scp.filestorage.Services
 {
+    /// <summary>Verifies and assembles staged multipart data before handing it to the storage commit path.</summary>
     public sealed class MultipartUploadBackgroundTaskProcessor : IMultipartUploadBackgroundTaskProcessor
     {
+        /// <summary>Repository supplying multipart state for completion and recovery.</summary>
         private readonly IMultipartUploadSessionRepository _sessionRepository;
+        /// <summary>Repository supplying staged part metadata and cleanup operations.</summary>
         private readonly IMultipartUploadPartRepository _partRepository;
+        /// <summary>Configured filesystem roots used to resolve staging and output paths.</summary>
         private readonly ApplicationPaths _applicationPaths;
+        /// <summary>Logger for deferred cleanup and completion failures.</summary>
         private readonly ILogger<MultipartUploadBackgroundTaskProcessor> _logger;
+        /// <summary>Storage service used to commit verified staged content.</summary>
         private readonly IFileStorageService _fileStorageService;
 
+        /// <summary>Initializes the background processor with its multipart repositories and storage dependencies.</summary>
+        /// <param name="sessionRepository">Repository holding multipart sessions.</param>
+        /// <param name="partRepository">Repository holding staged part metadata.</param>
+        /// <param name="fileStorageService">Storage service for publication of assembled content.</param>
+        /// <param name="applicationPaths">Configured storage roots used during assembly.</param>
+        /// <param name="logger">Logger for completion and cleanup outcomes.</param>
         public MultipartUploadBackgroundTaskProcessor(
             IMultipartUploadSessionRepository sessionRepository,
             IMultipartUploadPartRepository partRepository,
@@ -31,6 +48,9 @@ namespace scp.filestorage.Services
             _logger = logger;
         }
 
+        /// <summary>Verifies the current session and staged parts, streams the assembled content, and commits completion.</summary>
+        /// <param name="uploadId">Public identifier of the upload session to complete.</param>
+        /// <param name="cancellationToken">Token used to cancel verification, assembly, and storage work.</param>
         public async Task MergePartsAsync(Guid uploadId, CancellationToken cancellationToken = default)
         {
             long measuredStarted = 0;
@@ -101,6 +121,9 @@ namespace scp.filestorage.Services
             }
         }
 
+        /// <summary>Checks that parts cover the session exactly once with the expected sizes.</summary>
+        /// <param name="session">Multipart session declaring count and size constraints.</param>
+        /// <param name="parts">Stored parts to validate before assembly.</param>
         private static void ValidatePartsBeforeComplete(
             MultipartUploadSession session,
             IReadOnlyList<MultipartUploadPart> parts)
@@ -135,6 +158,9 @@ namespace scp.filestorage.Services
             }
         }
 
+        /// <summary>Removes the session staging directory and its part records after publication.</summary>
+        /// <param name="session">Completed session whose staged parts can be removed.</param>
+        /// <param name="cancellationToken">Token used to cancel deletion of the persisted part records.</param>
         private async Task CleanupTempPartsAsync(MultipartUploadSession session, CancellationToken cancellationToken)
         {
             var uploadDirectory = GetUploadDirectory(session);
@@ -142,6 +168,10 @@ namespace scp.filestorage.Services
             await _partRepository.DeleteBySessionIdAsync(session.Id, cancellationToken);
         }
 
+        /// <summary>Computes the byte length expected for a part, including the final remainder.</summary>
+        /// <param name="session">Multipart session declaring the total file size and part size.</param>
+        /// <param name="partNumber">One-based number of the part.</param>
+        /// <returns>Expected size of the specified part in bytes.</returns>
         private static long GetExpectedPartSize(MultipartUploadSession session, int partNumber)
         {
             if (partNumber < session.TotalParts)
@@ -151,18 +181,32 @@ namespace scp.filestorage.Services
             return session.TotalFileSize - alreadyCovered;
         }
 
+        /// <summary>Gets the configured application storage base path.</summary>
+        /// <returns>The base path used by storage path resolution.</returns>
         private string GetRootPath() => _applicationPaths.BasePath;
 
+        /// <summary>Gets the configured multipart staging root.</summary>
+        /// <returns>Absolute directory for staged multipart artifacts.</returns>
         private string GetTempRootPath() => _applicationPaths.TempPath;
 
+        /// <summary>Gets the configured durable data root.</summary>
+        /// <returns>Absolute directory for committed file content.</returns>
         private string GetFilesRootPath() => _applicationPaths.DataPath;
 
+        /// <summary>Resolves the staging directory for one tenant and upload.</summary>
+        /// <param name="session">Session providing the tenant and upload identifiers.</param>
+        /// <returns>Validated staging directory for the upload.</returns>
         private string GetUploadDirectory(MultipartUploadSession session) =>
             FileStoragePathBuilder.ResolveUnderRoot(GetTempRootPath(), Path.Combine(session.TenantId.ToString("N"), session.UploadId.ToString("N")));
 
+        /// <summary>Resolves a stored part key to its filesystem path.</summary>
+        /// <param name="storageKey">Persisted key identifying the staged part.</param>
+        /// <returns>Full path represented by the storage key.</returns>
         private string GetFullPathFromStorageKey(string storageKey) =>
             FileStoragePathBuilder.ResolveUnderRoot(GetTempRootPath(), storageKey, allowRooted: true);
 
+        /// <summary>Attempts to remove a temporary file during cleanup without masking the preceding operation.</summary>
+        /// <param name="path">Temporary file path to remove if present.</param>
         private static void TryDelete(string path)
         {
             try

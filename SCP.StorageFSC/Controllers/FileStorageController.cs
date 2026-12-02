@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using scp.filestorage.Common;
@@ -10,18 +15,28 @@ using SCP.StorageFSC.Services;
 
 namespace SCP.StorageFSC.Controllers
 {
+    /// <summary>Exposes tenant-authorized file upload, list, metadata, download and deletion operations.</summary>
     [ApiController]
     [Route("api/files")]
     [Authorize(Policy = ApiTokenAuthenticationExtensions.ApiTokenOnlyPolicy)]
     [TenantAccess(TenantAccessMode.Authenticated)]
     public sealed class FileStorageController : Controller
     {
+        /// <summary>Tenant file service used to authorize and carry out storage operations.</summary>
         private readonly IFileStorageService _fileStorageService;
+        /// <summary>Logger used for request-level operation diagnostics.</summary>
         private readonly ILogger<FileStorageController> _logger;
+        /// <summary>Streaming ingress service that parses request content after authorization and admission.</summary>
         private readonly StreamingFileUploadService _uploads;
+        /// <summary>Process-wide transfer budget used to admit and throttle content operations.</summary>
         private readonly FileTransferLimiter _limiter;
         
 
+        /// <summary>Initializes a new instance of the FileStorageController class.</summary>
+        /// <param name="fileStorageService">Authorized file operations used by the endpoints.</param>
+        /// <param name="logger">Logger used for diagnostics while reading the authenticated user context.</param>
+        /// <param name="uploads">Storage ingress service that parses and stages uploaded content.</param>
+        /// <param name="limiter">Process-wide admission and bandwidth scheduler.</param>
         public FileStorageController(
             IFileStorageService fileStorageService,
             ILogger<FileStorageController> logger,
@@ -37,6 +52,8 @@ namespace SCP.StorageFSC.Controllers
         /// <summary>
         /// Upload file for current tenant
         /// </summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The save result or an authorization, validation or admission error.</returns>
         [HttpPost]
         [TypeFilter(typeof(FileUploadAuthorizationFilter))]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
@@ -63,6 +80,8 @@ namespace SCP.StorageFSC.Controllers
         /// <summary>
         /// Get all tenant files
         /// </summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The logical files visible to the current tenant credential.</returns>
         [HttpGet]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Read)]
         public async Task<ActionResult<IReadOnlyList<StoredTenantFileDto>>> GetFiles(
@@ -75,6 +94,9 @@ namespace SCP.StorageFSC.Controllers
         /// <summary>
         /// Get file info by guid
         /// </summary>
+        /// <param name="fileGuid">Public identifier of the file within the authorized tenant.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The selected file's metadata or the applicable lookup error.</returns>
         [HttpGet("{fileGuid:guid}/metadata")]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Read)]
         public async Task<ActionResult<StoredTenantFileDto>> GetFileInfo(
@@ -94,6 +116,9 @@ namespace SCP.StorageFSC.Controllers
         /// <summary>
         /// Download file content
         /// </summary>
+        /// <param name="fileGuid">Public identifier of the file within the authorized tenant.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>A streamed response when the file is available and admitted, or the applicable HTTP error.</returns>
         [HttpGet("{fileGuid:guid}")]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Read)]
         public async Task<IActionResult> Download(
@@ -113,6 +138,9 @@ namespace SCP.StorageFSC.Controllers
         /// <summary>
         /// Delete tenant file
         /// </summary>
+        /// <param name="fileGuid">Public identifier of the file within the authorized tenant.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>An empty success response or the applicable file error.</returns>
         [HttpDelete("{fileGuid:guid}")]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Delete)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -131,6 +159,10 @@ namespace SCP.StorageFSC.Controllers
             return NoContent();
         }
 
+        /// <summary>Creates an API error associated with the current request trace.</summary>
+        /// <param name="errorCode">Stable client-visible error code stored in the response envelope.</param>
+        /// <param name="message">Operation context included in an error message.</param>
+        /// <returns>Error payload with the request trace identifier.</returns>
         private ApiErrorResponse Error(string errorCode, string message) =>
             ApiErrorResponse.Create(HttpContext, errorCode, message);
     }

@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using scp.filestorage.Services;
@@ -5,8 +10,14 @@ using SCP.StorageFSC.Services;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises cancellation and scheduling of the periodic file storage cleanup worker.
+/// </summary>
 public sealed class FileStorageCleanupBackgroundServiceTests
 {
+    /// <summary>
+    /// Verifies that disabled cleanup with a zero interval schedules a positive delay that can be canceled.
+    /// </summary>
     [Fact]
     public async Task DisabledCleanup_ZeroIntervalUsesCancellablePositiveWakeWithoutBusyLoop()
     {
@@ -28,6 +39,12 @@ public sealed class FileStorageCleanupBackgroundServiceTests
         Assert.False(worker.ExecuteTask.IsFaulted);
     }
 
+    /// <summary>
+    /// Waits for the cleanup worker to reach the observed state, with a two-second deadline.
+    /// </summary>
+    /// <param name="condition">Condition that signals completion of the relevant worker step.</param>
+    /// <param name="ct">Token used to cancel the wait.</param>
+    /// <exception cref="TimeoutException">When the condition remains false at the deadline.</exception>
     private static async Task WaitUntilAsync(Func<bool> condition, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow.AddSeconds(2);
@@ -38,6 +55,9 @@ public sealed class FileStorageCleanupBackgroundServiceTests
         }
     }
 
+    /// <summary>
+    /// Verifies that stopping during a scheduled delay completes the worker cleanly.
+    /// </summary>
     [Fact]
     public async Task StopAsync_WhenWaitingForInterval_CompletesWithoutCanceledTask()
     {

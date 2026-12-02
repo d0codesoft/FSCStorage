@@ -1,11 +1,24 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace SCP.StorageFSC.Data.Schema
 {
+    /// <summary>
+    /// Adds authentication audit event storage while preserving events after accounts are deleted.
+    /// </summary>
     public sealed class DbSchemaV7 : DbSchemaBase
     {
+        /// <inheritdoc />
         public override int CurrentSchemaVersion => 7;
 
+        /// <inheritdoc />
         public override string Name => "Add user authentication audit logs";
 
+        /// <summary>
+        /// Gets the migration SQL. DDL for authentication audit events, their optional user relationship, and lookup indexes.
+        /// </summary>
         protected override string Sql => """
             CREATE TABLE IF NOT EXISTS user_authentication_audit_logs
             (

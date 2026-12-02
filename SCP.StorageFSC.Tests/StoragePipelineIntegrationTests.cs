@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
@@ -22,8 +27,14 @@ namespace SCP.StorageFSC.Tests;
 /// <summary>Exercises production staging, publication, SQLite transactions, downloads and recovery together.</summary>
 public sealed class StoragePipelineIntegrationTests
 {
+    /// <summary>
+    /// Gets the xUnit cancellation token for the current test case.
+    /// </summary>
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    /// <summary>
+    /// Verifies that concurrent first uploads of identical content publish one physical object and all six links can be downloaded.
+    /// </summary>
     [Fact]
     public async Task ConcurrentFirstSeenIdenticalUploads_ProduceOnePhysicalObjectAndSixReadableTenantLinks()
     {
@@ -59,6 +70,9 @@ public sealed class StoragePipelineIntegrationTests
         await fixture.AssertForeignKeysAsync();
     }
 
+    /// <summary>
+    /// Verifies that repeating or replacing content at one external key preserves its logical GUID and the correct references after recovery.
+    /// </summary>
     [Fact]
     public async Task ExternalKeySameAndDifferentContent_PreservesLogicalGuidAndExactReferencesAcrossRecovery()
     {
@@ -96,6 +110,10 @@ public sealed class StoragePipelineIntegrationTests
         await fixture.AssertForeignKeysAsync();
     }
 
+    /// <summary>
+    /// Verifies that a failed metadata commit after publication leaves no persisted file link and that recovery can reclaim the orphaned object.
+    /// </summary>
+    /// <param name="sqliteFailure">Whether to simulate the commit failure in SQLite.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -131,6 +149,9 @@ public sealed class StoragePipelineIntegrationTests
         await fixture.AssertForeignKeysAsync();
     }
 
+    /// <summary>
+    /// Verifies that recovery targets aged, unregistered managed objects and protects referenced and recent content.
+    /// </summary>
     [Fact]
     public async Task Recovery_ReclaimsOnlyAgedUnregisteredManagedContentAndPreservesActiveOrRecentFiles()
     {
@@ -164,6 +185,9 @@ public sealed class StoragePipelineIntegrationTests
         Assert.Equal(active.Sha256, Convert.ToHexString(await SHA256.HashDataAsync(opened.Content, Token)));
     }
 
+    /// <summary>
+    /// Verifies that startup removes known staging artifacts while leaving unrelated temporary names untouched.
+    /// </summary>
     [Fact]
     public async Task StartupRecovery_ReclaimsOnlyOwnedStagingAndLegacyTemporaryNames()
     {
@@ -195,6 +219,9 @@ public sealed class StoragePipelineIntegrationTests
         foreach (var path in retained) Assert.Equal("sentinel", await File.ReadAllTextAsync(path, Token));
     }
 
+    /// <summary>
+    /// Verifies that even a newly created abandoned publication sibling is eligible for startup cleanup without affecting unrelated files.
+    /// </summary>
     [Fact]
     public async Task StartupRecovery_ReclaimsFreshPrivatePublicationSiblingAndPreservesUnrelatedFiles()
     {
@@ -215,6 +242,10 @@ public sealed class StoragePipelineIntegrationTests
         Assert.Equal("keep", await File.ReadAllTextAsync(unrelated, Token));
     }
 
+    /// <summary>
+    /// Verifies that reuploading matching content repairs an absent or wrong-sized stored object.
+    /// </summary>
+    /// <param name="failure">Condition to simulate on the existing physical object before reupload.</param>
     [Theory]
     [InlineData("missing")]
     [InlineData("short")]
@@ -243,6 +274,12 @@ public sealed class StoragePipelineIntegrationTests
         await fixture.AssertForeignKeysAsync();
     }
 
+    /// <summary>
+    /// Builds repeatable file content for concurrent publication and recovery scenarios.
+    /// </summary>
+    /// <param name="length">Requested byte count from zero through two mebibytes.</param>
+    /// <returns>Byte array of the requested length.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">When the requested length is negative or exceeds two mebibytes.</exception>
     private static byte[] Payload(int length)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
@@ -252,18 +289,51 @@ public sealed class StoragePipelineIntegrationTests
         return bytes;
     }
 
+    /// <summary>
+    /// Owns a temporary filesystem and SQLite database wired to production storage services for integration tests.
+    /// </summary>
     private sealed class Fixture : IAsyncDisposable
     {
+        /// <summary>
+        /// Unique temporary directory containing files created by this test fixture.
+        /// </summary>
         private readonly string _root = Path.Combine(Path.GetTempPath(), "fsc-storage-pipeline", Guid.NewGuid().ToString("N"));
+        /// <summary>
+        /// HTTP context accessor used to set up a tenant request for real storage operations.
+        /// </summary>
         private readonly HttpContextAccessor _http;
+        /// <summary>
+        /// Tenant accessor used by the storage service to resolve the fixture request.
+        /// </summary>
         private readonly CurrentTenantAccessor _current;
+        /// <summary>
+        /// Active tenant seeded into the integration database and associated with test requests.
+        /// </summary>
         private readonly Tenant _tenant = new() { UserId = Guid.CreateVersion7(), ExternalTenantId = Guid.CreateVersion7(), Name = "Pipeline tenant", IsActive = true };
+        /// <summary>
+        /// Gets the integration fixture's temporary storage, staging, and other application paths.
+        /// </summary>
         internal ApplicationPaths Paths { get; }
+        /// <summary>
+        /// Gets the connection factory for the integration database.
+        /// </summary>
         internal Factory Connections { get; }
+        /// <summary>
+        /// Gets the production commit repository attached to the integration database.
+        /// </summary>
         internal StorageCommitRepository Commits { get; }
+        /// <summary>
+        /// Gets the transfer limiter used by the integration service.
+        /// </summary>
         internal FileTransferLimiter Limiter { get; } = new(64, 64, long.MaxValue, long.MaxValue);
+        /// <summary>
+        /// Captures the integration service's background work without starting a hosted worker.
+        /// </summary>
         private readonly Queue _queue = new();
 
+        /// <summary>
+        /// Creates the isolated storage and database paths and builds the integration services around the fixture tenant.
+        /// </summary>
         internal Fixture()
         {
             Directory.CreateDirectory(_root);
@@ -281,6 +351,9 @@ public sealed class StoragePipelineIntegrationTests
             _current = new(_http);
         }
 
+        /// <summary>
+        /// Applies the application schema, persists the active tenant, and configures the integration request context.
+        /// </summary>
         internal async Task InitializeAsync()
         {
             DapperTypeHandlers.Register();
@@ -290,11 +363,20 @@ public sealed class StoragePipelineIntegrationTests
             Assert.True(await new TenantRepository(Connections).InsertAsync(_tenant, Token));
         }
 
+        /// <summary>
+        /// Builds a production storage service for the fixture and allows a custom commit repository for injected failures.
+        /// </summary>
+        /// <param name="commits">Commit repository to use, or null to use the real fixture repository.</param>
+        /// <returns>Storage service wired to the fixture filesystem and database.</returns>
         internal FileStorageService Service(IStorageCommitRepository? commits = null) => new(
             new TenantFileRepository(Connections), new StoredFileRepository(Connections), _current,
             new TenantAuthorizationService(_current, new TenantRepository(Connections)), _queue, Limiter, Paths,
             NullLogger<FileStorageService>.Instance, commits ?? Commits);
 
+        /// <summary>
+        /// Wires the recovery service to the fixture repositories and storage paths.
+        /// </summary>
+        /// <returns>Service ready to run a recovery pass for the isolated repository.</returns>
         internal StorageRecoveryService Recovery()
         {
             var sessions = new MultipartUploadSessionRepository(Connections);
@@ -303,6 +385,13 @@ public sealed class StoragePipelineIntegrationTests
             return new(Commits, sessions, parts, expiration, Paths, new StorageRecoveryState(), NullLogger<StorageRecoveryService>.Instance);
         }
 
+        /// <summary>
+        /// Saves fixture content using the real file storage service and checks that a file is returned.
+        /// </summary>
+        /// <param name="service">Storage service used to commit the file.</param>
+        /// <param name="bytes">Payload persisted by the test.</param>
+        /// <param name="externalKey">Optional tenant key used to replace an existing link.</param>
+        /// <returns>Saved file information from the service.</returns>
         internal async Task<SaveFileResult> SaveAsync(FileStorageService service, byte[] bytes, string? externalKey = null)
         {
             using var source = new MemoryStream(bytes, writable: false);
@@ -311,19 +400,43 @@ public sealed class StoragePipelineIntegrationTests
             return result;
         }
 
+        /// <summary>
+        /// Resolves a stored object's relative location under the integration fixture's data directory.
+        /// </summary>
+        /// <param name="file">Stored object whose path is resolved.</param>
+        /// <returns>Absolute path used for filesystem assertions.</returns>
         internal string FullPath(StoredFile file) => Path.Combine(Paths.DataPath, file.PhysicalPath);
+        /// <summary>
+        /// Opens a SQLite connection to the current test fixture.
+        /// </summary>
+        /// <returns>An open database connection that the caller must dispose.</returns>
         internal SqliteConnection Open() { var connection = (SqliteConnection)Connections.CreateConnection(); connection.Open(); return connection; }
+        /// <summary>
+        /// Counts records in either managed-content or tenant-link metadata.
+        /// </summary>
+        /// <param name="table">Name of the stored_files or tenant_files table.</param>
+        /// <returns>Number of rows currently stored in the selected table.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">When the requested table is outside the supported pair.</exception>
         internal async Task<int> CountRowsAsync(string table)
         {
             var sql = table switch { "stored_files" => "SELECT COUNT(*) FROM stored_files;", "tenant_files" => "SELECT COUNT(*) FROM tenant_files;", _ => throw new ArgumentOutOfRangeException(nameof(table)) };
             using var connection = Open();
             return await connection.ExecuteScalarAsync<int>(new CommandDefinition(sql, cancellationToken: Token));
         }
+        /// <summary>
+        /// Runs SQLite's foreign key check and requires it to return no violations.
+        /// </summary>
         internal async Task AssertForeignKeysAsync()
         {
             using var connection = Open();
             Assert.Empty(await connection.QueryAsync(new CommandDefinition("PRAGMA foreign_key_check;", cancellationToken: Token)));
         }
+        /// <summary>
+        /// Writes unregistered managed content with a chosen file age for recovery eligibility checks.
+        /// </summary>
+        /// <param name="bytes">File bytes used to compute its managed path.</param>
+        /// <param name="age">Age to assign through the file's modification time.</param>
+        /// <returns>Absolute path of the written object.</returns>
         internal async Task<string> WriteManagedAsync(byte[] bytes, TimeSpan age)
         {
             var path = Path.Combine(Paths.DataPath, FileStoragePathBuilder.BuildStorageRelativePath(Convert.ToHexString(SHA256.HashData(bytes)), "orphan.bin"));
@@ -332,6 +445,9 @@ public sealed class StoragePipelineIntegrationTests
             File.SetLastWriteTimeUtc(path, DateTime.UtcNow - age);
             return path;
         }
+        /// <summary>
+        /// Releases the fixture's transfer resources and removes its temporary files.
+        /// </summary>
         public async ValueTask DisposeAsync()
         {
             await Limiter.DisposeAsync();
@@ -340,29 +456,103 @@ public sealed class StoragePipelineIntegrationTests
         }
     }
 
+    /// <summary>
+    /// Creates connections to the integration fixture's SQLite database.
+    /// </summary>
+    /// <param name="path">Database file path.</param>
     private sealed class Factory(string path) : IDbConnectionFactory
     {
+        /// <summary>
+        /// Creates a SQLite connection configured for the fixture database.
+        /// </summary>
+        /// <returns>An unopened connection for the caller to manage.</returns>
         public IDbConnection CreateConnection() => new SqliteConnection($"Data Source={path};Pooling=False;Foreign Keys=True;Default Timeout=30");
     }
+    /// <summary>
+    /// Lets pipeline integration tests use storage services without starting the hosted background processors.
+    /// </summary>
     private sealed class Queue : IFileStorageBackgroundTaskQueue
     {
+        /// <summary>
+        /// Fixture collection of queued storage work.
+        /// </summary>
         private readonly ConcurrentQueue<FileStorageBackgroundTask> _items = new();
+        /// <summary>
+        /// Records scheduled work in the integration fixture's queue.
+        /// </summary>
+        /// <param name="task">Task requested by the caller.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
         public ValueTask QueueAsync(FileStorageBackgroundTask task, CancellationToken cancellationToken = default) { _items.Enqueue(task); return ValueTask.CompletedTask; }
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public ValueTask<FileStorageBackgroundTask> DequeueAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        /// <summary>
+        /// Reports no scheduled task without evaluating the supplied search criteria.
+        /// </summary>
+        /// <param name="type">Background task type to search for.</param>
+        /// <param name="tenantId">Internal tenant ID to match.</param>
+        /// <param name="valueId">Optional work item ID used to narrow the match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>False for all requests in this fixture.</returns>
         public ValueTask<bool> ExistTaskAsync(FileStorageBackgroundTaskType type, Guid? tenantId, Guid? valueId, CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
     }
+    /// <summary>
+    /// Records the published file and fails metadata commits so integration tests can verify orphan recovery.
+    /// </summary>
+    /// <param name="inner">Repository used for unaffected storage operations.</param>
+    /// <param name="paths">Paths used to locate the physical file that was already published.</param>
     private sealed class RejectingCommitRepository(IStorageCommitRepository inner, ApplicationPaths paths) : IStorageCommitRepository
     {
+        /// <summary>
+        /// Gets the absolute path of the published object seen before the injected metadata commit failure.
+        /// </summary>
         internal string? PublishedPath { get; private set; }
+        /// <summary>
+        /// Passes deduplication lookup through to the real commit repository.
+        /// </summary>
+        /// <param name="sha256">SHA-256 fingerprint to match.</param>
+        /// <param name="cancellationToken">Cancellation token forwarded to the wrapped repository.</param>
+        /// <returns>Stored metadata for matching content, or null when absent.</returns>
         public Task<StoredFile?> FindBySha256Async(string sha256, CancellationToken cancellationToken = default) => inner.FindBySha256Async(sha256, cancellationToken);
+        /// <summary>
+        /// Confirms that the candidate content reached its final path, then injects a metadata commit failure.
+        /// </summary>
+        /// <param name="candidate">Candidate object metadata offered to the commit.</param>
+        /// <param name="link">Tenant link requested by the caller and unused by the rejecting repository.</param>
+        /// <param name="multipartUploadId">Optional upload ID supplied by the caller and unused by the rejecting repository.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by the rejecting repository.</param>
+        /// <returns>A faulted operation that reports the injected I/O failure.</returns>
+        /// <exception cref="IOException">Reported by the returned task after the publication assertion succeeds.</exception>
         public Task<StorageCommitResult> CommitAsync(StoredFile candidate, TenantFile? link, Guid? multipartUploadId, CancellationToken cancellationToken = default)
         {
             PublishedPath = Path.Combine(paths.DataPath, candidate.PhysicalPath);
             Assert.True(File.Exists(PublishedPath));
             return Task.FromException<StorageCommitResult>(new IOException("Injected commit failure after physical publication."));
         }
+        /// <summary>
+        /// Passes deletion of an active tenant link through to the real repository.
+        /// </summary>
+        /// <param name="tenantId">Internal tenant ID to match.</param>
+        /// <param name="fileGuid">Public file ID to match.</param>
+        /// <param name="cancellationToken">Cancellation token forwarded to the wrapped repository.</param>
+        /// <returns>Stored object returned by the real repository, or null when none is returned.</returns>
         public Task<StoredFile?> DeleteTenantFileAsync(Guid tenantId, Guid fileGuid, CancellationToken cancellationToken = default) => inner.DeleteTenantFileAsync(tenantId, fileGuid, cancellationToken);
+        /// <summary>
+        /// Delegates orphan disposition to the real repository.
+        /// </summary>
+        /// <param name="storedId">Internal ID of the stored physical object.</param>
+        /// <param name="cancellationToken">Cancellation token forwarded to the wrapped repository.</param>
+        /// <returns>Marked stored object, or null if the real repository does not mark one.</returns>
         public Task<StoredFile?> MarkOrphanDeletedAsync(Guid storedId, CancellationToken cancellationToken = default) => inner.MarkOrphanDeletedAsync(storedId, cancellationToken);
+        /// <summary>
+        /// Passes stored metadata enumeration through to the real repository.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token forwarded to the wrapped repository.</param>
+        /// <returns>Stored file records returned by the real repository.</returns>
         public Task<IReadOnlyList<StoredFile>> GetAllStoredAsync(CancellationToken cancellationToken = default) => inner.GetAllStoredAsync(cancellationToken);
     }
 }

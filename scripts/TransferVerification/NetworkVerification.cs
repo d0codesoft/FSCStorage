@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
@@ -9,17 +14,32 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+/// <summary>Runs fixture transfer, settings, health, and proxy scenarios and writes measurements for each verification phase.</summary>
 internal static class NetworkVerification
 {
+    /// <summary>Number of bytes in one mebibyte, used to express transfer sizes and rates.</summary>
     private const long MiB = 1024 * 1024;
+    /// <summary>Web-style JSON options that make verification result artifacts readable.</summary>
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
+    /// <summary>Runs checkpoint transfer scenarios for throttling, admission, integrity, and multipart behavior.</summary>
+    /// <param name="client">Fixture client used for transfer requests and administrator settings calls.</param>
+    /// <param name="apiKey">Fixture API key used by direct connection probes.</param>
+    /// <param name="tenantId">Tenant identifier submitted to multipart initialization.</param>
+    /// <param name="tenantGuid">Public tenant identifier sent to the fixture server by direct probes.</param>
+    /// <param name="certificateHash">Expected SHA-256 hash of the fixture TLS certificate.</param>
+    /// <param name="root">Directory for checkpoint progress and result artifacts.</param>
+    /// <param name="storageRoot">Server storage directory sampled for temporary files.</param>
+    /// <param name="process">Fixture server process sampled during the checkpoint.</param>
+    /// <param name="cancellationToken">Token used to cancel verification requests and progress writes.</param>
+    /// <param name="atomicSettings">Uses the typed settings endpoint and P3 reporting when true. Uses legacy updates and P1 reporting when false.</param>
     public static async Task RunP1Async(HttpClient client, string apiKey, Guid tenantId, Guid tenantGuid,
         string certificateHash, string root, string storageRoot, Process process, CancellationToken cancellationToken, bool atomicSettings = false)
     {
         var checks = new List<object>(); var measurements = new List<object>(); var failures = new List<string>();
         var phase = atomicSettings ? "p3" : "p1";
         using var resources = new ServerResourceMonitor(process, root, storageRoot);
+        // Use the same scenario setting names against either the atomic or legacy fixture API.
         async Task Setting(string name,long value)
         {
             if (atomicSettings)
@@ -89,11 +109,17 @@ internal static class NetworkVerification
         Require(failures.Count==0,"Failed checkpoint scenarios: "+string.Join(", ",failures));
     }
 
+    /// <summary>Checks atomic transfer settings updates, revision conflicts, runtime capabilities, and persistence after a fixture restart.</summary>
+    /// <param name="client">Authenticated fixture client used to read and update transfer settings.</param>
+    /// <param name="root">Directory for progress, results, and restart logs.</param>
+    /// <param name="process">Fixture server stopped and restarted to confirm persistence.</param>
+    /// <param name="cancellationToken">Token used to cancel fixture requests and restart polling.</param>
     public static async Task RunP2Async(HttpClient client, string root, Process process, CancellationToken cancellationToken)
     {
         const string path="ui-api/settings/file-transfer";
         var checks=new List<object>();var failures=new List<string>();Task<string>? restartStdout=null,restartStderr=null;
         async Task<JsonObject> Get()=>await client.GetFromJsonAsync<JsonObject>(path,cancellationToken)??throw new InvalidOperationException("Settings response missing.");
+        // Submit the full settings snapshot using the current persisted revision unless the scenario supplies one.
         async Task<JsonObject> Save(JsonObject settings,long? expected=null){var current=await Get();using var response=await client.PutAsJsonAsync(path,new{expectedRevision=expected??current["persistedRevision"]!.GetValue<long>(),settings},cancellationToken);Require(response.IsSuccessStatusCode,"Atomic save "+(int)response.StatusCode+" "+await response.Content.ReadAsStringAsync(cancellationToken));return await response.Content.ReadFromJsonAsync<JsonObject>(cancellationToken)??throw new InvalidOperationException("Save response missing.");}
         async Task Check(string name,Func<Task> action){var watch=Stopwatch.StartNew();try{await action();checks.Add(new{name,passed=true,seconds=watch.Elapsed.TotalSeconds});Console.WriteLine("PASS: "+name);}catch(Exception error){failures.Add(name);checks.Add(new{name,passed=false,seconds=watch.Elapsed.TotalSeconds,error=error.Message});Console.WriteLine("FAIL: "+name+": "+error.Message);}await File.WriteAllTextAsync(Path.Combine(root,"p2-progress.json"),JsonSerializer.Serialize(new{checks},Json),cancellationToken);}
         var initial=await Get();var initialSettings=(JsonObject)initial["settings"]!.DeepClone();var desired=(JsonObject)initialSettings.DeepClone();
@@ -124,6 +150,13 @@ internal static class NetworkVerification
         Require(failures.Count==0,"Failed P2 scenarios: "+string.Join(", ",failures));
     }
 
+    /// <summary>Checks public liveness and readiness alongside occupied transfer capacity, and verifies monitoring history and access rules.</summary>
+    /// <param name="client">Administrator fixture client used for settings and transfer monitoring.</param>
+    /// <param name="apiKey">Fixture API key used to test monitoring access with an API token.</param>
+    /// <param name="tenantGuid">Public tenant identifier used by the stalled transfer and API-token requests.</param>
+    /// <param name="certificateHash">Expected SHA-256 hash of the fixture TLS certificate.</param>
+    /// <param name="root">Directory where the health results are written.</param>
+    /// <param name="cancellationToken">Token used to cancel requests, polling, and the results write.</param>
     public static async Task RunHealthAsync(HttpClient client,string apiKey,Guid tenantGuid,string certificateHash,string root,CancellationToken cancellationToken)
     {
         var results=new List<object>();var failures=new List<string>();
@@ -148,6 +181,14 @@ internal static class NetworkVerification
         await File.WriteAllTextAsync(Path.Combine(root,"health-results.json"),JsonSerializer.Serialize(new{timestampUtc=DateTime.UtcNow,checks=results,failures},Json),cancellationToken);Console.WriteLine("ARTIFACT_ROOT="+root);Require(failures.Count==0,"Health probe failures: "+string.Join(", ",failures));
     }
 
+    /// <summary>Checks transfer integrity, budget accounting, backpressure, and temporary-file spooling through the configured proxy fixture.</summary>
+    /// <param name="client">Authenticated HTTP client configured to send requests through the fixture proxy.</param>
+    /// <param name="apiKey">Fixture API key for direct admission probes through the proxy.</param>
+    /// <param name="tenantGuid">Public tenant identifier sent by direct proxy probes.</param>
+    /// <param name="certificateHash">Expected SHA-256 hash of the proxy fixture TLS certificate.</param>
+    /// <param name="root">Directory where the proxy verification report is written.</param>
+    /// <param name="proxy">Running proxy fixture whose temporary directories are sampled.</param>
+    /// <param name="token">Token used to cancel proxied requests and polling.</param>
     public static async Task RunProxyAsync(HttpClient client,string apiKey,Guid tenantGuid,string certificateHash,string root,NginxProxySession proxy,CancellationToken token)
     {
         var checks=new List<object>();var measurements=new List<object>();var failures=new List<string>();long peakClientTemp=0,peakResponseTemp=0;
@@ -157,6 +198,7 @@ internal static class NetworkVerification
         async Task Check(string name,Func<Task> operation){try{await operation();checks.Add(new{name,passed=true});Console.WriteLine("PASS: "+name);}catch(Exception error){failures.Add(name);checks.Add(new{name,passed=false,error=error.Message});Console.WriteLine("FAIL: "+name+": "+error.Message);}}
         async Task<(Guid Id,double SendSeconds)> Upload(long length,Version? version=null,bool chunked=false){using var form=new MultipartFormDataContent();using var source=new PatternContent(length,chunked);form.Add(source,"file","proxy.bin");form.Add(new StringContent("proxy-after"),"category");using var request=new HttpRequestMessage(HttpMethod.Post,"api/files"){Content=form,Version=version??HttpVersion.Version11,VersionPolicy=HttpVersionPolicy.RequestVersionExact};using var response=await client.SendAsync(request,token);Require(response.IsSuccessStatusCode,"Proxied upload "+(int)response.StatusCode);Require(response.Version==request.Version,"Frontend protocol negotiated.");using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));var file=json.RootElement.GetProperty("file");Require(file.GetProperty("sha256").GetString()!.Equals(PatternContent.Hash(length),StringComparison.OrdinalIgnoreCase)&&file.GetProperty("category").GetString()=="proxy-after","Proxied integrity and trailing metadata.");return(file.GetProperty("fileGuid").GetGuid(),source.SerializationSeconds);}
         async Task Download(Guid id,long length){using var response=await client.GetAsync("api/files/"+id,HttpCompletionOption.ResponseHeadersRead,token);Require(response.IsSuccessStatusCode,"Proxied download.");await using var stream=await response.Content.ReadAsStreamAsync(token);using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);var buffer=new byte[64*1024];long total=0;while(true){var count=await stream.ReadAsync(buffer,token);if(count==0)break;hash.AppendData(buffer,0,count);total+=count;}Require(total==length&&Convert.ToHexString(hash.GetHashAndReset()).Equals(PatternContent.Hash(length),StringComparison.OrdinalIgnoreCase),"Proxied download SHA256/length.");}
+        // Compare scheduler grants with the configured rate plus burst and outstanding capacity over the monitoring window.
         async Task Measure(string name,string direction,long rate,long payload,int concurrency,Func<Task> action){var observation=Stopwatch.StartNew();var before=await Stats();var clientWatch=Stopwatch.StartNew();await action();var clientSeconds=clientWatch.Elapsed.TotalSeconds;var after=await Stats();var seconds=observation.Elapsed.TotalSeconds;var first=Direction(before,direction);var last=Direction(after,direction);var granted=Number(last,"grantedBytes")-Number(first,"grantedBytes");var consumed=Number(last,"consumedBytes")-Number(first,"consumedBytes");var burst=Number(last,"burstCapacityBytes");var outstanding=Number(first,"outstandingBytes");var ceiling=rate*seconds+burst+outstanding;measurements.Add(new{name,configuredBytesPerSecond=rate,payloadBytes=payload,concurrency,seconds=clientSeconds,observationWindowSeconds=seconds,clientPayloadBytesPerSecond=payload/clientSeconds,applicationBodyBytes=consumed,schedulerGrantedBytes=granted,burstCapacityBytes=burst,startingOutstandingBytes=outstanding,budgetCeilingBytes=ceiling,grantedBudgetPassed=granted<=ceiling});Require(granted<=ceiling,"Proxy grant envelope.");}
         Guid low=Guid.Empty;double send=0;
         try{
@@ -184,6 +226,16 @@ internal static class NetworkVerification
         Require(failures.Count==0,"Proxy failures: "+string.Join(", ",failures));
     }
 
+    /// <summary>Runs the full transfer verification suite and writes scenario outcomes, metering windows, and resource observations.</summary>
+    /// <param name="client">Authenticated client targeting the verification server.</param>
+    /// <param name="apiKey">Fixture API key used by direct connection scenarios.</param>
+    /// <param name="tenantId">Tenant identifier submitted to the multipart API.</param>
+    /// <param name="tenantGuid">Public tenant identifier sent with direct transfer probe requests.</param>
+    /// <param name="certificateHash">Expected SHA-256 hash of the server TLS certificate.</param>
+    /// <param name="root">Directory for scenario reports and restart logs.</param>
+    /// <param name="storageRoot">Fixture storage root sampled for temporary files.</param>
+    /// <param name="process">Fixture server used for process monitoring and restart scenarios.</param>
+    /// <param name="cancellationToken">Token used to cancel verification requests, waits, and report writes.</param>
     public static async Task RunAsync(HttpClient client, string apiKey, Guid tenantId, Guid tenantGuid,
         string certificateHash, string root, string storageRoot, Process process, CancellationToken cancellationToken)
     {
@@ -218,6 +270,7 @@ internal static class NetworkVerification
             { failures.Add(name); checks.Add(new { name, passed = false, seconds = watch.Elapsed.TotalSeconds, error = error.Message }); Console.WriteLine("FAIL: " + name + ": " + error.Message); }
             await File.WriteAllTextAsync(Path.Combine(root, "verification-progress.json"), JsonSerializer.Serialize(new { checks, measurements }, Json), cancellationToken);
         }
+        // Wait for the observed transfer counters to satisfy the scenario condition.
         async Task Until(Func<JsonObject, bool> predicate, string message)
         {
             for (var attempt = 0; attempt < 100; attempt++)
@@ -227,6 +280,7 @@ internal static class NetworkVerification
             }
             throw new InvalidOperationException(message);
         }
+        // Capture the streamed request size and negotiated protocol alongside the file identity and digest.
         async Task<(Guid Id, long BodyBytes, string Hash, Version Version)> Upload(long size, Version? version = null, bool metadataAfter = true, bool chunked = false, CancellationToken token = default)
         {
             if (token == default) token = cancellationToken;
@@ -256,6 +310,7 @@ internal static class NetworkVerification
             while (true) { var count = await stream.ReadAsync(buffer, token); if (count == 0) break; hash.AppendData(buffer, 0, count); total += count; }
             Require(total == size && Convert.ToHexString(hash.GetHashAndReset()).Equals(PatternContent.Hash(size), StringComparison.OrdinalIgnoreCase), "Download integrity.");
         }
+        // Use monitoring snapshots to separate application-side transfer accounting from client elapsed time.
         async Task Measure(string name, string direction, long rate, int concurrency, long payload, Func<Task> operation)
         {
             var watch = Stopwatch.StartNew(); var before = await Stats();var clientWatch=Stopwatch.StartNew();await operation();var clientSeconds=clientWatch.Elapsed.TotalSeconds;
@@ -519,35 +574,88 @@ internal static class NetworkVerification
         Console.WriteLine("ARTIFACT_ROOT="+root);Require(failures.Count==0,"Failed scenarios: "+string.Join(", ",failures));
     }
 
+    /// <summary>Finds the transfer counters for one direction in a monitoring snapshot.</summary>
+    /// <param name="value">Monitoring JSON containing direct or nested direction counters.</param>
+    /// <param name="direction">Requested transfer direction, such as upload or download.</param>
+    /// <returns>The JSON object containing counters for the requested direction.</returns>
+    /// <exception cref="System.InvalidOperationException">The requested direction is absent.</exception>
     private static JsonObject Direction(JsonObject value,string direction)
     {
         if(value[direction] is JsonObject found)return found;
         foreach(var child in value.Select(p=>p.Value).OfType<JsonObject>())if(child[direction] is JsonObject nested)return nested;
         throw new InvalidOperationException("Statistics missing direction "+direction);
     }
+    /// <summary>Reads a required integer counter from a monitoring object.</summary>
+    /// <param name="value">Object containing the counters.</param>
+    /// <param name="property">Name of the integer counter to read.</param>
+    /// <returns>The counter value as a signed 64-bit number.</returns>
+    /// <exception cref="System.InvalidOperationException">The requested counter is absent.</exception>
     private static long Number(JsonObject value,string property)=>value[property]?.GetValue<long>()??throw new InvalidOperationException("Statistics missing "+property);
+    /// <summary>Fails the current verification scenario if a required condition is false.</summary>
+    /// <param name="condition">Observed outcome of the assertion.</param>
+    /// <param name="message">Diagnostic recorded on failure.</param>
+    /// <exception cref="System.InvalidOperationException">The observed condition is false.</exception>
     private static void Require(bool condition,string message){if(!condition)throw new InvalidOperationException(message);}
 
+    /// <summary>Supplies repeatable request payloads and reference hashes without allocating a whole transfer in memory.</summary>
+    /// <param name="length">Payload length in bytes.</param>
+    /// <param name="chunked">Whether the transport must frame the payload without a known content length.</param>
     private sealed class PatternContent(long length,bool chunked=false):HttpContent
     {
+        /// <summary>Stopwatch started when the fixture payload is constructed.</summary>
         private readonly Stopwatch _watch=Stopwatch.StartNew();
+        /// <summary>Gets the elapsed seconds from payload construction through completed serialization.</summary>
         public double SerializationSeconds { get; private set; }
+        /// <summary>Supplies a content length for scenarios that request known-length framing.</summary>
+        /// <param name="value">Configured payload size in bytes.</param>
+        /// <returns>True if the transport can use the value as a content length.</returns>
         protected override bool TryComputeLength(out long value){value=length;return !chunked;}
+        /// <summary>Streams the deterministic payload when no cancellation token is supplied.</summary>
+        /// <param name="stream">Transport stream receiving the payload.</param>
+        /// <param name="context">Optional transport context passed by the HTTP stack.</param>
         protected override Task SerializeToStreamAsync(Stream stream,TransportContext? context)=>SerializeToStreamAsync(stream,context,CancellationToken.None);
+        /// <summary>Writes repeated slices of the deterministic pattern and records the serialization duration.</summary>
+        /// <param name="stream">Transport stream receiving the payload.</param>
+        /// <param name="context">Optional transport context passed by the HTTP stack.</param>
+        /// <param name="token">Token used to cancel transport writes.</param>
         protected override async Task SerializeToStreamAsync(Stream stream,TransportContext? context,CancellationToken token){var buffer=Pattern();long remaining=length;while(remaining>0){var count=(int)Math.Min(remaining,buffer.Length);await stream.WriteAsync(buffer.AsMemory(0,count),token);remaining-=count;}SerializationSeconds=_watch.Elapsed.TotalSeconds;}
+        /// <summary>Computes the expected SHA-256 digest for a payload generated from the fixture pattern.</summary>
+        /// <param name="length">Number of payload bytes to hash.</param>
+        /// <returns>The hexadecimal SHA-256 digest of the generated bytes.</returns>
         public static string Hash(long length){using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);var buffer=Pattern();while(length>0){var count=(int)Math.Min(length,buffer.Length);hash.AppendData(buffer,0,count);length-=count;}return Convert.ToHexString(hash.GetHashAndReset());}
+        /// <summary>Creates the deterministic random block reused by fixture uploads and hash calculations.</summary>
+        /// <returns>The seeded sixty-four kibibyte payload block.</returns>
         private static byte[] Pattern(){var buffer=new byte[64*1024];new Random(37).NextBytes(buffer);return buffer;}
     }
 
+    /// <summary>Owns a direct HTTPS fixture connection that can pause between sending request headers and its multipart body.</summary>
+    /// <param name="tcp">Connected socket owned by the probe.</param>
+    /// <param name="tls">Authenticated stream owned by the probe.</param>
     private sealed class RawUpload(TcpClient tcp,SslStream tls):IDisposable
     {
+        /// <summary>Opens a pinned HTTPS connection to the fixture and submits the request headers for an admission check.</summary>
+        /// <param name="address">HTTPS address of the fixture endpoint.</param>
+        /// <param name="key">Fixture API key included in the probe request.</param>
+        /// <param name="tenant">Public tenant identifier included in the probe request.</param>
+        /// <param name="hash">Expected SHA-256 hash of the certificate presented by the endpoint.</param>
+        /// <param name="declaredLength">Advertised request body length in bytes.</param>
+        /// <param name="token">Token used to cancel connection, authentication, or writes.</param>
+        /// <param name="path">Request path exercised by the scenario.</param>
+        /// <param name="method">HTTP method exercised by the scenario.</param>
+        /// <returns>An open probe connection ready to send a body prefix or read the response status.</returns>
         public static async Task<RawUpload> Connect(Uri address,string key,Guid tenant,string hash,long declaredLength,CancellationToken token,string path="/api/files",string method="POST")
         {
             var tcp=new TcpClient();await tcp.ConnectAsync(address.Host,address.Port,token);var tls=new SslStream(tcp.GetStream(),false,(_,presented,_,_)=>presented?.GetCertHashString(HashAlgorithmName.SHA256)==hash);await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions{TargetHost=address.Host},token);
             var request=$"{method} {path} HTTP/1.1\r\nHost: {address.Authority}\r\nX-Api-Key: {key}\r\nX-Tenant-Id: {tenant}\r\nContent-Type: multipart/form-data; boundary=probe\r\nContent-Length: {declaredLength}\r\nConnection: close\r\n\r\n";await tls.WriteAsync(Encoding.ASCII.GetBytes(request),token);return new(tcp,tls);
         }
+        /// <summary>Sends only the initial multipart payload to leave a fixture transfer in progress.</summary>
+        /// <param name="token">Token used to cancel writing the prefix.</param>
         public async Task SendPrefix(CancellationToken token){await tls.WriteAsync(Encoding.ASCII.GetBytes("--probe\r\nContent-Disposition: form-data; name=\"file\"; filename=\"stalled.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n"),token);await tls.WriteAsync(new byte[64*1024],token);}
+        /// <summary>Reads the HTTP response status with a three-second observation timeout.</summary>
+        /// <param name="token">Caller cancellation token linked to the observation timeout.</param>
+        /// <returns>The integer HTTP status code from the response line.</returns>
         public async Task<int> ReadStatus(CancellationToken token){using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(TimeSpan.FromSeconds(3));using var reader=new StreamReader(tls,Encoding.ASCII,false,1024,leaveOpen:true);var line=await reader.ReadLineAsync(timeout.Token);return int.Parse(line!.Split(' ')[1],System.Globalization.CultureInfo.InvariantCulture);}
+        /// <summary>Closes the TLS stream and underlying fixture connection.</summary>
         public void Dispose(){tls.Dispose();tcp.Dispose();}
     }
 }

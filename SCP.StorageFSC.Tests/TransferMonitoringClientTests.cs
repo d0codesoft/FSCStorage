@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -6,8 +11,15 @@ using scp.filestorage.webui.Services;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises monitoring snapshot retrieval, refresh coordination, authenticated failures, and display conversions.
+/// </summary>
 public sealed class TransferMonitoringClientTests
 {
+    /// <summary>
+    /// Verifies that the generated chart ticks remain in the UTC time domain.
+    /// </summary>
+    /// <param name="kind">Date-time kind of the input used to generate ticks.</param>
     [Theory]
     [InlineData(DateTimeKind.Utc)]
     [InlineData(DateTimeKind.Unspecified)]
@@ -18,8 +30,15 @@ public sealed class TransferMonitoringClientTests
         Assert.Equal("09:22:47", TransferMonitoringDisplay.AxisUtc(tick));
     }
 
+    /// <summary>
+    /// Gets the xUnit cancellation token for the current test case.
+    /// </summary>
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    /// <summary>
+    /// Verifies that one authenticated aggregate request retrieves the selected window and retains exact JSON counter values.
+    /// </summary>
+    /// <param name="window">Monitoring window used in the request.</param>
     [Theory]
     [InlineData(60)]
     [InlineData(300)]
@@ -66,6 +85,10 @@ public sealed class TransferMonitoringClientTests
         Assert.Contains("ConfigurationPending", result.Health.ReasonCodes);
     }
 
+    /// <summary>
+    /// Verifies that the client validates the selected window before sending HTTP traffic.
+    /// </summary>
+    /// <param name="window">Unsupported monitoring window supplied to the client.</param>
     [Theory]
     [InlineData(0)]
     [InlineData(61)]
@@ -78,6 +101,9 @@ public sealed class TransferMonitoringClientTests
         Assert.Equal(0, calls);
     }
 
+    /// <summary>
+    /// Verifies that refreshing during an outstanding request is rejected without scheduling another request.
+    /// </summary>
     [Fact]
     public async Task Refresh_RejectsOverlapRatherThanQueueingAnotherRequest()
     {
@@ -96,6 +122,9 @@ public sealed class TransferMonitoringClientTests
         Assert.NotNull(view.Snapshot);
     }
 
+    /// <summary>
+    /// Verifies that a failed refresh keeps the last snapshot and that successful retrieval clears its error state.
+    /// </summary>
     [Fact]
     public async Task FailedRefresh_PreservesLastSnapshotAndSuccessfulRetryClearsError()
     {
@@ -116,6 +145,10 @@ public sealed class TransferMonitoringClientTests
         Assert.Equal(3, calls);
     }
 
+    /// <summary>
+    /// Verifies that an authentication or authorization failure displays the administrator requirement and omits sensitive response content.
+    /// </summary>
+    /// <param name="status">Status returned by the monitoring service.</param>
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden)]
@@ -130,6 +163,9 @@ public sealed class TransferMonitoringClientTests
         Assert.Null(view.Snapshot);
     }
 
+    /// <summary>
+    /// Verifies that changing the window while a response is pending discards its stale data and loads the new window.
+    /// </summary>
     [Fact]
     public async Task ChangedWindow_DiscardsAnOlderResponseThenFetchesTheNewWindow()
     {
@@ -152,6 +188,9 @@ public sealed class TransferMonitoringClientTests
         Assert.Equal(new[] { "?windowSeconds=60", "?windowSeconds=900" }, windows);
     }
 
+    /// <summary>
+    /// Verifies that canceling a refresh cancels its HTTP operation and prevents publishing the abandoned response.
+    /// </summary>
     [Fact]
     public async Task Cancellation_StopsPendingHttpAndDoesNotPublishAnAbandonedResponse()
     {
@@ -177,6 +216,9 @@ public sealed class TransferMonitoringClientTests
         Assert.Null(view.Error);
     }
 
+    /// <summary>
+    /// Verifies that optional diagnostic sections and missing throughput samples remain unknown in the displayed snapshot.
+    /// </summary>
     [Fact]
     public async Task OptionalOperationalSectionsAndUnsampledThroughput_RemainUnverified()
     {
@@ -190,6 +232,11 @@ public sealed class TransferMonitoringClientTests
         Assert.Null(result.Integrity);
     }
 
+    /// <summary>
+    /// Verifies that rate display uses binary mebibytes while canonical byte counts remain unchanged.
+    /// </summary>
+    /// <param name="bytesPerSecond">Measured rate in bytes per second.</param>
+    /// <param name="expected">Expected displayed rate in mebibytes per second.</param>
     [Theory]
     [InlineData(524288d, 0.5d)]
     [InlineData(1310720d, 1.25d)]
@@ -201,6 +248,10 @@ public sealed class TransferMonitoringClientTests
         Assert.Equal(long.MaxValue, direction.ConsumedBytes);
     }
 
+    /// <summary>
+    /// Creates the monitoring payload used to exercise client state and numeric precision.
+    /// </summary>
+    /// <returns>Fixture snapshot containing time, counters, and operational sections.</returns>
     private static TransferMonitoringSnapshotModel Snapshot() => new()
     {
         Scope = "Process", UpdatedUtc = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc),
@@ -220,10 +271,30 @@ public sealed class TransferMonitoringClientTests
         Health = new() { Liveness = "Healthy", Readiness = "Degraded", DiagnosticsDegraded = true,
             StorageWritable = true, TemporaryStorageFreeBytes = 3145728, ReasonCodes = ["ConfigurationPending"] }
     };
+    /// <summary>
+    /// Encodes the supplied snapshot as a successful monitoring response.
+    /// </summary>
+    /// <param name="value">Snapshot to serialize as the JSON response body.</param>
+    /// <returns>HTTP 200 response carrying the supplied monitoring state.</returns>
     private static HttpResponseMessage Response(TransferMonitoringSnapshotModel value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+    /// <summary>
+    /// Creates an HTTP client for the fake monitoring endpoint.
+    /// </summary>
+    /// <param name="handler">Test handler that supplies HTTP responses.</param>
+    /// <returns>Client configured to send relative requests to the fixture server address.</returns>
     private static HttpClient Http(HttpMessageHandler handler) => new(handler) { BaseAddress = new("https://example.test/") };
+    /// <summary>
+    /// Supplies test monitoring responses through a callback that can observe cancellation.
+    /// </summary>
+    /// <param name="send">Callback that handles a request and its cancellation token.</param>
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
+        /// <summary>
+        /// Invokes the test's response callback for the outgoing request.
+        /// </summary>
+        /// <param name="request">Outgoing HTTP request supplied to the callback.</param>
+        /// <param name="cancellationToken">Cancellation token forwarded to the callback.</param>
+        /// <returns>HTTP response provided by the test callback.</returns>
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request, cancellationToken);
     }
 }

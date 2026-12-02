@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using scp.filestorage.Security;
@@ -8,11 +13,25 @@ using SCP.StorageFSC.Services;
 
 namespace SCP.StorageFSC.SecurityPermission
 {
+    /// <summary>
+    /// Applies an action's tenant access mode and operation permission to web and API token requests.
+    /// </summary>
     public sealed class TenantAccessFilter : IAsyncActionFilter
     {
+        /// <summary>
+        /// Service that enforces the authenticated tenant and its token privileges.
+        /// </summary>
         private readonly ITenantAuthorizationService _authorizationService;
+        /// <summary>
+        /// Endpoint authorization mode, permission, and tenant route parameter configuration.
+        /// </summary>
         private readonly TenantAccessOptions _options;
 
+        /// <summary>
+        /// Initializes a new instance of the tenant access action filter.
+        /// </summary>
+        /// <param name="authorizationService">Service used for tenant and token access checks.</param>
+        /// <param name="options">Restriction attached to the endpoint.</param>
         public TenantAccessFilter(
             ITenantAuthorizationService authorizationService,
             TenantAccessOptions options)
@@ -21,6 +40,11 @@ namespace SCP.StorageFSC.SecurityPermission
             _options = options;
         }
 
+        /// <summary>
+        /// Checks the caller's authentication type and endpoint authorization before invoking the action.
+        /// </summary>
+        /// <param name="context">Action and request data, including route values and any response set by the filter.</param>
+        /// <param name="next">Remainder of the action execution pipeline.</param>
         public async Task OnActionExecutionAsync(
             ActionExecutingContext context,
             ActionExecutionDelegate next)
@@ -121,6 +145,13 @@ namespace SCP.StorageFSC.SecurityPermission
             }
         }
 
+        /// <summary>
+        /// Parses a GUID from route data first, then from matching action arguments.
+        /// </summary>
+        /// <param name="context">Action context providing route values and bound arguments.</param>
+        /// <param name="name">Name of the route value or action argument to read.</param>
+        /// <param name="value">Parsed identifier on success, or the default GUID on failure.</param>
+        /// <returns>True if a valid GUID was found. Otherwise, false.</returns>
         private static bool TryGetGuid(ActionExecutingContext context, string name, out Guid value)
         {
             value = default;

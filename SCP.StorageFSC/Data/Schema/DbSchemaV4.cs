@@ -1,15 +1,28 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace SCP.StorageFSC.Data.Schema
 {
     using Dapper;
     using SCP.StorageFSC.Data;
     using System.Data;
 
+    /// <summary>
+    /// Installs accounts, role assignments, second-factor enrollment, and login challenge storage.
+    /// </summary>
     public sealed class DbSchemaV4 : DbSchemaBase
     {
+        /// <inheritdoc />
         public override int CurrentSchemaVersion => 4;
 
+        /// <inheritdoc />
         public override string Name => "Add users table";
 
+        /// <summary>
+        /// Gets the migration SQL. Idempotent DDL for account and authentication tables, constraints, and indexes.
+        /// </summary>
         protected override string Sql => """
         CREATE TABLE IF NOT EXISTS roles
         (
@@ -231,6 +244,14 @@ namespace SCP.StorageFSC.Data.Schema
         ON user_roles(role_id);
         """;
 
+        /// <summary>
+        /// Applies the account and authentication schema after checking whether the required authentication tables already exist.
+        /// </summary>
+        /// <param name="connection">Database connection used for the schema operation.</param>
+        /// <param name="transaction">Optional transaction containing the schema operation.</param>
+        /// <param name="logger">Optional logger for reporting SQL execution failures.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True if the required tables already exist or the migration SQL succeeds. Otherwise, false.</returns>
         public override async Task<bool> ApplyAsync(
             IDbConnection connection,
             IDbTransaction? transaction,
@@ -248,6 +269,13 @@ namespace SCP.StorageFSC.Data.Schema
             return await base.ApplyAsync(connection, transaction, logger, cancellationToken);
         }
 
+        /// <summary>
+        /// Checks SQLite metadata for all five user and authentication tables used as the migration guard.
+        /// </summary>
+        /// <param name="connection">Database connection used for the schema operation.</param>
+        /// <param name="transaction">Optional transaction containing the schema operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True when every required table exists. Otherwise, false.</returns>
         private static async Task<bool> UsersTablesExistAsync(
             IDbConnection connection,
             IDbTransaction? transaction,

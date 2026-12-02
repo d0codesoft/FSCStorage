@@ -1,17 +1,29 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace scp_fs_cli.Infrastructure
 {
+    /// <summary>Tracks consumed option and positional arguments so client commands can reject extra input.</summary>
     public sealed class CliArgReader
     {
+        /// <summary>Original command arguments in arrival order.</summary>
         private readonly string[] _args;
+        /// <summary>Positions consumed as option names, values or positional arguments.</summary>
         private readonly HashSet<int> _usedIndexes = [];
 
+        /// <summary>Initializes a new instance of the CliArgReader class.</summary>
+        /// <param name="args">Command arguments used to resolve command options and values.</param>
         public CliArgReader(string[] args)
         {
             _args = args;
         }
 
-        public string? FirstUnknownOption { get; private set; }
-
+        /// <summary>Consumes the first unused positional argument for the command.</summary>
+        /// <param name="name">Name of the entity or argument being resolved.</param>
+        /// <returns>The consumed positional argument.</returns>
+        /// <exception cref="ArgumentException">No unused positional argument remains.</exception>
         public string ReadRequiredValue(string name)
         {
             for (var i = 0; i < _args.Length; i++)
@@ -26,6 +38,10 @@ namespace scp_fs_cli.Infrastructure
             throw new ArgumentException($"Missing required argument: {name}");
         }
 
+        /// <summary>Consumes the first occurrence of a named option and its following value.</summary>
+        /// <param name="optionName">Name of the switch to consume.</param>
+        /// <returns>The consumed option value, or null if absent.</returns>
+        /// <exception cref="ArgumentException">The selected option is missing its value.</exception>
         public string? ReadOptionalValue(string optionName)
         {
             for (var i = 0; i < _args.Length; i++)
@@ -45,6 +61,10 @@ namespace scp_fs_cli.Infrastructure
             return null;
         }
 
+        /// <summary>Consumes and parses an integer option or uses the supplied default.</summary>
+        /// <param name="optionName">Name of the switch to consume.</param>
+        /// <param name="defaultValue">Value returned when the optional switch is absent.</param>
+        /// <returns>The parsed value or the supplied default when absent.</returns>
         public int ReadInt(string optionName, int defaultValue)
         {
             var value = ReadOptionalValue(optionName);
@@ -57,23 +77,8 @@ namespace scp_fs_cli.Infrastructure
             return result;
         }
 
-        public bool HasUnknownOptions(params string[] knownOptions)
-        {
-            var known = new HashSet<string>(knownOptions, StringComparer.OrdinalIgnoreCase);
-
-            for (var i = 0; i < _args.Length; i++)
-            {
-                if (_usedIndexes.Contains(i) || !_args[i].StartsWith("-", StringComparison.Ordinal))
-                    continue;
-
-                if (known.Contains(_args[i]))
-                    continue;
-
-                FirstUnknownOption = _args[i];
-                return true;
-            }
-
-            return false;
-        }
+        /// <summary>Checks for extra positional arguments, duplicate options or unknown switches after parsing.</summary>
+        /// <returns>True if any argument remains unused.</returns>
+        public bool HasUnconsumedArguments() => _usedIndexes.Count != _args.Length;
     }
 }

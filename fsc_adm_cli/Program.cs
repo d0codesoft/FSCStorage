@@ -1,7 +1,13 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using fsc_adm_cli;
 using fsc_adm_cli.Infrastructure;
 using fsc_adm_cli.Operations;
 using Microsoft.Extensions.Hosting;
+using Fsc.Client;
 using System.Reflection;
 
 const string AppName = "fsc_adm_cli";
@@ -12,11 +18,11 @@ var version = Assembly.GetExecutingAssembly()
     ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString()
     ?? "unknown";
 
-var bootstrapBuilder = Host.CreateApplicationBuilder(args);
-bootstrapBuilder.Services.AddUnitOperationsFromEntryAssembly();
+var builder = Host.CreateApplicationBuilder();
+builder.Services.AddUnitOperations();
 
-using var bootstrapHost = bootstrapBuilder.Build();
-var managerOperation = bootstrapHost.Services.BuildManagerOperation();
+using var host = builder.Build();
+var managerOperation = host.Services.BuildManagerOperation();
 
 if (args.Length == 0 || args.Contains("-h") || args.Contains("--help") || args.Contains("/?"))
 {
@@ -33,23 +39,15 @@ if (!managerOperation.TryGet(operationKey, out var operation) || operation is nu
     return;
 }
 
-var finalBuilder = Host.CreateApplicationBuilder(args);
-finalBuilder.Services.AddUnitOperationsFromEntryAssembly();
-operation.ConfigureServices(finalBuilder);
-
-using var host = finalBuilder.Build();
-try
+Environment.ExitCode = await CliExecution.RunAsync(async cancellationToken =>
 {
-    var exitCode = await operation.ExecuteAsync(host.Services, args[1..]).ConfigureAwait(false);
-    Environment.ExitCode = exitCode;
-}
-catch (AdminConfException ex)
-{
-    Console.Error.WriteLine($"Failed to read admin configuration: {ex.Message}");
-    Environment.ExitCode = 2;
-}
-catch (HttpRequestException ex)
-{
-    Console.Error.WriteLine($"Failed to call FSC service: {ex.Message}");
-    Environment.ExitCode = 1;
-}
+    try
+    {
+        return await operation.ExecuteAsync(host.Services, args[1..], cancellationToken).ConfigureAwait(false);
+    }
+    catch (AdminConfException error)
+    {
+        Console.Error.WriteLine($"Failed to read admin configuration: {error.Message}");
+        return 2;
+    }
+});

@@ -1,11 +1,24 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace SCP.StorageFSC.Data.Schema
 {
+    /// <summary>
+    /// Creates the initial tenant, token, content, multipart upload, and background work schema.
+    /// </summary>
     public sealed class DbSchemaV1 : DbSchemaBase
     {
+        /// <inheritdoc />
         public override int CurrentSchemaVersion => 1;
 
+        /// <inheritdoc />
         public override string Name => "Initial schema";
 
+        /// <summary>
+        /// Gets the migration SQL. Idempotent DDL for core tables, indexes, and the pending-task deduplication constraint.
+        /// </summary>
         protected override string Sql => """
             CREATE TABLE IF NOT EXISTS db_metadata
             (

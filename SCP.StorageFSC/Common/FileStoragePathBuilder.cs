@@ -1,7 +1,18 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace scp.filestorage.Common
 {
+    /// <summary>Normalizes file names and resolves file storage paths within their configured roots.</summary>
     public static class FileStoragePathBuilder
     {
+        /// <summary>Partitions a validated SHA-256 name into two directory levels and retains the normalized file extension.</summary>
+        /// <param name="sha256">Exactly 64 hexadecimal characters representing the verified content digest.</param>
+        /// <param name="fileName">Original file name submitted with the file content.</param>
+        /// <returns>Relative content path for the digest and normalized file extension.</returns>
+        /// <exception cref="ArgumentException">The digest or file name fails storage validation.</exception>
         public static string BuildStorageRelativePath(string sha256, string fileName)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(sha256);
@@ -19,6 +30,10 @@ namespace scp.filestorage.Common
             return Path.Combine(level1, level2, $"{sha256}{extension}");
         }
 
+        /// <summary>Strips path segments and validates the last component against the storage name rules.</summary>
+        /// <param name="fileName">Original file name submitted with the file content.</param>
+        /// <returns>Validated final file name component without parent segments.</returns>
+        /// <exception cref="ArgumentException">The supplied file name is empty or has an invalid final component.</exception>
         public static string NormalizeFileName(string fileName)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
@@ -30,6 +45,12 @@ namespace scp.filestorage.Common
             return name;
         }
 
+        /// <summary>Resolves a candidate path below the configured root and rejects existing symbolic links or junctions in its descendants.</summary>
+        /// <param name="rootPath">Configured storage directory that must contain the resolved path.</param>
+        /// <param name="storagePath">Stored or supplied path to resolve under the configured root.</param>
+        /// <param name="allowRooted">True to permit an absolute input that still resolves below the configured root.</param>
+        /// <returns>An absolute path that is below the root and does not traverse an existing reparse point there.</returns>
+        /// <exception cref="InvalidOperationException">The path violates the relative-path policy, escapes the root or contains a reparse point below the root.</exception>
         public static string ResolveUnderRoot(string rootPath, string storagePath, bool allowRooted = false)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);

@@ -1,9 +1,18 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace scp.filestorage.PdfProcessing.Data
 {
+    /// <summary>Configures which PDF pages are processed and how their images are generated.</summary>
     public sealed class PdfTransformOptions
     {
+        /// <summary>Gets or sets the requested raster resolution in dots per inch.</summary>
         public int TargetDpi { get; set; } = 150;
+        /// <summary>Gets or sets whether the image processor should produce grayscale output.</summary>
         public bool ConvertToGrayscale { get; set; } = true;
+        /// <summary>Gets or sets the quality setting passed to JPEG encoding.</summary>
         public int JpegQuality { get; set; } = 70;
 
         /// <summary>
@@ -22,6 +31,7 @@ namespace scp.filestorage.PdfProcessing.Data
         /// Usually null/null and TargetDpi is sufficient.
         /// </summary>
         public int? MaxWidth { get; set; }
+        /// <summary>Gets or sets the maximum processed raster height in pixels.</summary>
         public int? MaxHeight { get; set; }
     }
 }

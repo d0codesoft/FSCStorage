@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using SCP.StorageFSC.Data.Models;
@@ -10,19 +15,35 @@ using SCP.StorageFSC.SecurityPermission;
 
 namespace scp.filestorage.Controllers
 {
+    /// <summary>Exposes tenant, token and storage administration operations for authenticated web users.</summary>
     [ApiController]
     [Route("ui-api")]
     [Authorize(Policy = ApiTokenAuthenticationExtensions.WebUserOnlyPolicy)]
     public class TenantAdminController : Controller
     {
+        /// <summary>Service that applies tenant and token administration rules.</summary>
         private readonly ITenantStorageService _tenantStorageService;
+        /// <summary>Tenant file service used to authorize and carry out storage operations.</summary>
         private readonly IFileStorageService _fileStorageService;
+        /// <summary>Durable background queue used to submit pending storage work.</summary>
         private readonly IFileStorageBackgroundTaskQueue _backgroundTaskQueue;
+        /// <summary>Repository used to look up persisted background tasks.</summary>
         private readonly IBackgroundTaskRepository _backgroundTaskRepository;
+        /// <summary>Repository used to read aggregate storage usage and file counts.</summary>
         private readonly IStorageStatisticsRepository _storageStatisticsRepository;
+        /// <summary>Logger used for request-level operation diagnostics.</summary>
         private readonly ILogger<TenantAdminController> _logger;
+        /// <summary>Accessor for the tenant context resolved for the incoming request.</summary>
         private readonly ICurrentTenantAccessor _currentTenantAccessor;
 
+        /// <summary>Initializes a new instance of the TenantAdminController class.</summary>
+        /// <param name="tenantStorageService">Business service responsible for tenant and token administration.</param>
+        /// <param name="fileStorageService">Authorized file operations used by the endpoints.</param>
+        /// <param name="backgroundTaskQueue">Persistent queue that accepts storage jobs.</param>
+        /// <param name="backgroundTaskRepository">Repository that reads persisted worker state and results.</param>
+        /// <param name="storageStatisticsRepository">Repository that reads aggregate files and usage statistics.</param>
+        /// <param name="currentTenantAccessor">Accessor for the caller's resolved tenant context.</param>
+        /// <param name="logger">Logger used for diagnostics while reading the authenticated user context.</param>
         public TenantAdminController(
             ITenantStorageService tenantStorageService,
             IFileStorageService fileStorageService,
@@ -41,6 +62,9 @@ namespace scp.filestorage.Controllers
             _currentTenantAccessor = currentTenantAccessor;
         }
 
+        /// <summary>Lists tenants the current web identity is permitted to see.</summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The list of accessible tenants, or a forbidden response.</returns>
         [HttpGet("tenants")]
         [ProducesResponseType(typeof(IReadOnlyList<TenantDto>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetTenants(CancellationToken cancellationToken)
@@ -57,6 +81,9 @@ namespace scp.filestorage.Controllers
             }
         }
         
+        /// <summary>Returns the first tenant accessible to the current web identity.</summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The first accessible tenant or HTTP 404 when none is available.</returns>
         [HttpGet("tenant/me")]
         [HttpGet("tenants/me")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.WebUserOnlyPolicy)]
@@ -70,6 +97,10 @@ namespace scp.filestorage.Controllers
             return Ok(tenant);
         }
 
+        /// <summary>Retrieves a tenant record within the current caller's administrative access.</summary>
+        /// <param name="tenantId">Internal identifier of the tenant involved in the operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The tenant's metadata or the applicable access or lookup error.</returns>
         [HttpGet("tenants/{tenantId:guid}")]
         [ProducesResponseType(typeof(TenantDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -90,6 +121,10 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Registers a tenant associated with its selected user owner.</summary>
+        /// <param name="request">Payload specifying inputs for the selected service endpoint.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>An HTTP creation response containing the tenant or a request rejection.</returns>
         [HttpPost("tenants")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.AdminOnlyPolicy)]
         [ProducesResponseType(typeof(TenantDto), StatusCodes.Status201Created)]
@@ -122,6 +157,11 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Updates a tenant's name, ownership and activity fields.</summary>
+        /// <param name="tenantId">Internal identifier of the tenant involved in the operation.</param>
+        /// <param name="request">Payload specifying inputs for the selected service endpoint.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Updated tenant data or the applicable validation, access or lookup error.</returns>
         [HttpPut("tenants/{tenantId:guid}")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.AdminOnlyPolicy)]
         [ProducesResponseType(typeof(TenantDto), StatusCodes.Status200OK)]
@@ -152,6 +192,10 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Marks a tenant for deletion and schedules downstream cleanup.</summary>
+        /// <param name="tenantId">Internal identifier of the tenant involved in the operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The deletion result or the applicable access or lookup error.</returns>
         [HttpDelete("tenants/{tenantId:guid}")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.AdminOnlyPolicy)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -179,6 +223,10 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Disables access to the specified tenant.</summary>
+        /// <param name="tenantId">Internal identifier of the tenant involved in the operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The disable outcome or the applicable tenant error.</returns>
         [HttpPost("tenants/{tenantId:guid}/disable")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.AdminOnlyPolicy)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -201,6 +249,10 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Lists credential metadata for an authorized tenant.</summary>
+        /// <param name="tenantId">Internal identifier of the tenant involved in the operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Token metadata without the plaintext credentials, or the applicable access error.</returns>
         [HttpGet("api-tokens")]
         [ProducesResponseType(typeof(IReadOnlyList<ApiTokenDto>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetTenantTokens(
@@ -219,6 +271,10 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Serves the compatibility token-list route using the current tenant-token query.</summary>
+        /// <param name="tenantId">Internal identifier of the tenant involved in the operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The result of the current token-list operation.</returns>
         [HttpGet("tenants/{tenantId:guid}/api-tokens")]
         [ApiExplorerSettings(IgnoreApi = true)]
         public Task<IActionResult> GetTenantTokensLegacy(Guid tenantId, CancellationToken cancellationToken)
@@ -226,6 +282,11 @@ namespace scp.filestorage.Controllers
             return GetTenantTokens(tenantId, cancellationToken);
         }
 
+        /// <summary>Issues an API token with the requested scopes for a tenant selected by the route.</summary>
+        /// <param name="tenantId">Internal identifier of the tenant involved in the operation.</param>
+        /// <param name="request">Payload specifying inputs for the selected service endpoint.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The issued token details and its plaintext value or an operation error.</returns>
         [HttpPost("tenants/{tenantId:guid}/api-tokens")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.AdminOnlyPolicy)]
         [ProducesResponseType(typeof(CreatedApiTokenResponse), StatusCodes.Status201Created)]
@@ -257,6 +318,11 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Removes a credential under the selected tenant's administrative route.</summary>
+        /// <param name="tenantId">Internal identifier of the tenant involved in the operation.</param>
+        /// <param name="tokenId">Identifier of the administrative API-token record.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The token removal result or an access or lookup error.</returns>
         [HttpDelete("tenants/{tenantId:guid}/api-tokens/{tokenId:guid}")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.AdminOnlyPolicy)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -277,6 +343,10 @@ namespace scp.filestorage.Controllers
                 : NotFound(ApiErrorResponse.Create(HttpContext, "FileNotFound", "API token was not found for this tenant."));
         }
 
+        /// <summary>Lists tenant files after evaluating the caller's access to the tenant.</summary>
+        /// <param name="tenantId">Internal identifier of the tenant involved in the operation.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The authorized tenant's logical file records or the applicable access error.</returns>
         [HttpGet("tenants/{tenantId:guid}/files")]
         [ProducesResponseType(typeof(IReadOnlyList<StoredTenantFileDto>), StatusCodes.Status200OK)]
         public async Task<IActionResult> GetTenantFiles(Guid tenantId, CancellationToken cancellationToken)
@@ -297,6 +367,10 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Issues an API credential for the tenant selected in the request.</summary>
+        /// <param name="request">Payload specifying inputs for the selected service endpoint.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The new credential and token metadata, or the applicable request error.</returns>
         [HttpPost("api-tokens")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.AdminOnlyPolicy)]
         [ProducesResponseType(typeof(CreatedApiTokenResponse), StatusCodes.Status201Created)]
@@ -325,6 +399,10 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Removes the specified token record.</summary>
+        /// <param name="tokenId">Identifier of the administrative API-token record.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>An empty successful response when removal succeeds, or the applicable token error.</returns>
         [HttpDelete("api-tokens/{tokenId:guid}")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.AdminOnlyPolicy)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -347,6 +425,11 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Updates the name, permissions and lifecycle settings of a token.</summary>
+        /// <param name="tokenId">Identifier of the administrative API-token record.</param>
+        /// <param name="request">Payload specifying inputs for the selected service endpoint.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The updated token metadata, or the applicable request error.</returns>
         [HttpPut("api-tokens/{tokenId:guid}")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.AdminOnlyPolicy)]
         [ProducesResponseType(typeof(ApiTokenDto), StatusCodes.Status200OK)]
@@ -375,6 +458,10 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Revokes the credential's ability to authenticate future requests.</summary>
+        /// <param name="tokenId">Identifier of the administrative API-token record.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The disable result or the applicable token error.</returns>
         [HttpPost("api-tokens/{tokenId:guid}/disable")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.AdminOnlyPolicy)]
         [TenantAccess(TenantAccessMode.AdminOnly, TenantPermission.Admin)]
@@ -386,6 +473,10 @@ namespace scp.filestorage.Controllers
                 : NotFound(ApiErrorResponse.Create(HttpContext, "FileNotFound", "API token was not found."));
         }
 
+        /// <summary>Replaces the credential and returns the new token material.</summary>
+        /// <param name="tokenId">Identifier of the administrative API-token record.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>New token material and metadata, or the applicable token error.</returns>
         [HttpPost("api-tokens/{tokenId:guid}/rotate")]
         [Authorize(Policy = ApiTokenAuthenticationExtensions.AdminOnlyPolicy)]
         [ProducesResponseType(typeof(CreatedApiTokenResponse), StatusCodes.Status201Created)]
@@ -405,6 +496,10 @@ namespace scp.filestorage.Controllers
             }
         }
 
+        /// <summary>Adapts the compatibility revoke route to the token disable operation.</summary>
+        /// <param name="tokenId">Identifier of the administrative API-token record.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The result of the current disable operation.</returns>
         [HttpPost("tokens/{tokenId:guid}/revoke")]
         [ApiExplorerSettings(IgnoreApi = true)]
         [TenantAccess(TenantAccessMode.AdminOnly, TenantPermission.Admin)]
@@ -413,6 +508,9 @@ namespace scp.filestorage.Controllers
             return DisableToken(tokenId, cancellationToken);
         }
 
+        /// <summary>Queues a durable storage consistency check and describes the queued task.</summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Metadata for the accepted background task.</returns>
         [HttpPost("storage/check-consistency")]
         [TenantAccess(TenantAccessMode.AdminOnly, TenantPermission.Admin)]
         public async Task<IActionResult> QueueFileStorageConsistencyCheck(CancellationToken cancellationToken)
@@ -435,6 +533,9 @@ namespace scp.filestorage.Controllers
             });
         }
 
+        /// <summary>Queues removal of records and storage associated with previously deleted tenants.</summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Metadata for the accepted cleanup task.</returns>
         [HttpPost("storage/cleanup-deleted-tenants")]
         [TenantAccess(TenantAccessMode.AdminOnly, TenantPermission.Admin)]
         public async Task<IActionResult> QueueDeletedTenantCleanup(CancellationToken cancellationToken)
@@ -451,6 +552,9 @@ namespace scp.filestorage.Controllers
             });
         }
 
+        /// <summary>Requests removal of orphaned physical content from file storage.</summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The number of orphan objects removed.</returns>
         [HttpPost("system/cleanup-orphans")]
         [TenantAccess(TenantAccessMode.AdminOnly, TenantPermission.Admin)]
         public async Task<ActionResult<int>> CleanupOrphans(
@@ -464,6 +568,10 @@ namespace scp.filestorage.Controllers
             });
         }
 
+        /// <summary>Reads aggregate and tenant storage counts along with a limited largest-file list.</summary>
+        /// <param name="largestFilesLimit">Requested upper bound for the largest-file list.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Storage counts, usage and largest-file records for the dashboard.</returns>
         [HttpGet("storage/statistics")]
         [ProducesResponseType(typeof(StorageStatisticsDto), StatusCodes.Status200OK)]
         [TenantAccess(TenantAccessMode.AdminOnly, TenantPermission.Admin)]
@@ -475,6 +583,9 @@ namespace scp.filestorage.Controllers
             return Ok(result);
         }
 
+        /// <summary>Lists stored background tasks that are still active.</summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The active background task list.</returns>
         [HttpGet("storage/tasks/active")]
         [ProducesResponseType(typeof(IReadOnlyList<BackgroundTaskDto>), StatusCodes.Status200OK)]
         [TenantAccess(TenantAccessMode.AdminOnly, TenantPermission.Admin)]
@@ -484,6 +595,10 @@ namespace scp.filestorage.Controllers
             return Ok(tasks.Select(ToDto).ToArray());
         }
 
+        /// <summary>Lists completed background tasks up to the requested limit.</summary>
+        /// <param name="limit">Requested maximum number of completed task records.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The bounded completed background task list.</returns>
         [HttpGet("storage/tasks/completed")]
         [ProducesResponseType(typeof(IReadOnlyList<BackgroundTaskDto>), StatusCodes.Status200OK)]
         [TenantAccess(TenantAccessMode.AdminOnly, TenantPermission.Admin)]
@@ -495,6 +610,10 @@ namespace scp.filestorage.Controllers
             return Ok(tasks.Select(ToDto).ToArray());
         }
 
+        /// <summary>Retrieves the stored status and result of one background task.</summary>
+        /// <param name="taskId">Identifier of the background task to inspect.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Task details or HTTP 404 if the identifier is absent.</returns>
         [HttpGet("storage/tasks/{taskId:guid}")]
         [ProducesResponseType(typeof(BackgroundTaskDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -505,6 +624,9 @@ namespace scp.filestorage.Controllers
             return task is null ? NotFound() : Ok(ToDto(task));
         }
 
+        /// <summary>Maps a durable background task into the administration response model.</summary>
+        /// <param name="task">Durable task record to map to the web response.</param>
+        /// <returns>Web response model containing persisted task state and identifiers.</returns>
         private static BackgroundTaskDto ToDto(BackgroundTask task)
         {
             var typeName = Enum.IsDefined(typeof(FileStorageBackgroundTaskType), (int)task.Type)
@@ -528,6 +650,9 @@ namespace scp.filestorage.Controllers
                 task.ResultSummary);
         }
 
+        /// <summary>Creates and submits a durable deleted-tenant cleanup task for the current administrative context.</summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Task descriptor for the cleanup work submitted to the queue.</returns>
         private async Task<FileStorageBackgroundTask> QueueDeletedTenantCleanupTaskAsync(CancellationToken cancellationToken)
         {
             var task = FileStorageBackgroundTask.CleanupDeletedTenantFiles();

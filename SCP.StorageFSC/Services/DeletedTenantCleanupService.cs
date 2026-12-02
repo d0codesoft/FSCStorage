@@ -1,12 +1,25 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Common;
 using SCP.StorageFSC.Data.Repositories;
 using SCP.StorageFSC.InterfacesService;
 
 namespace SCP.StorageFSC.Services;
 
+/// <summary>
+/// Reclaims orphaned physical objects before marking tenant deletion cleanup complete.
+/// </summary>
+/// <param name="deletedTenants">Repository that reads and completes pending tenant deletion records.</param>
+/// <param name="storage">Repository used to inspect and remove unreferenced stored objects.</param>
+/// <param name="paths">Configuration that locates the persistent storage root.</param>
+/// <param name="logger">Logger that records retry failures and pass totals.</param>
 public sealed class DeletedTenantCleanupService(IDeletedTenantRepository deletedTenants, IStorageCommitRepository storage,
     ApplicationPaths paths, ILogger<DeletedTenantCleanupService> logger) : IDeletedTenantCleanupService
 {
+    /// <inheritdoc />
     public async Task<DeletedTenantCleanupResult> CleanupAsync(CancellationToken cancellationToken = default)
     {
         var pendingTenants = await deletedTenants.GetPendingCleanupAsync(cancellationToken);

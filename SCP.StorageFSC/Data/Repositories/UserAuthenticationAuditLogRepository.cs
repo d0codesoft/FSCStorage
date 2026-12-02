@@ -1,17 +1,33 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using SCP.StorageFSC.Data.Models;
 
 namespace SCP.StorageFSC.Data.Repositories
 {
+    /// <summary>
+    /// Uses SQLite to store account authentication outcomes and read filtered audit history.
+    /// </summary>
     public sealed class UserAuthenticationAuditLogRepository : IUserAuthenticationAuditLogRepository
     {
+        /// <summary>
+        /// Factory supplying connections for and queries user sign-in and second-factor audit events.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying SQLite connections for this repository.</param>
         public UserAuthenticationAuditLogRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<Guid> InsertAsync(UserAuthenticationAuditLog log, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -90,6 +106,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return log.Id;
         }
 
+        /// <inheritdoc />
         public async Task<UserAuthenticationAuditLog?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = $"""
@@ -105,6 +122,7 @@ namespace SCP.StorageFSC.Data.Repositories
                 cancellationToken: cancellationToken));
         }
 
+        /// <inheritdoc />
         public async Task<int> CountAsync(Guid? userId = null, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -120,6 +138,7 @@ namespace SCP.StorageFSC.Data.Repositories
                 cancellationToken: cancellationToken));
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserAuthenticationAuditLog>> GetByUserIdAsync(Guid userId, int take = 100, CancellationToken cancellationToken = default)
         {
             const string sql = $"""
@@ -142,6 +161,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return rows.ToList();
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserAuthenticationAuditLog>> GetPagedAsync(Guid? userId, int skip, int take, CancellationToken cancellationToken = default)
         {
             const string sql = $"""
@@ -165,6 +185,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return rows.ToList();
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserAuthenticationAuditLog>> GetFailedAsync(int take = 100, CancellationToken cancellationToken = default)
         {
             const string sql = $"""
@@ -183,6 +204,7 @@ namespace SCP.StorageFSC.Data.Repositories
             return rows.ToList();
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserAuthenticationAuditLog>> GetRecentAsync(int take = 100, CancellationToken cancellationToken = default)
         {
             const string sql = $"""
@@ -200,6 +222,9 @@ namespace SCP.StorageFSC.Data.Repositories
             return rows.ToList();
         }
 
+        /// <summary>
+        /// Base selection that maps stored account audit columns to the audit record.
+        /// </summary>
         private const string SelectSql = """
             SELECT
                 id AS Id,

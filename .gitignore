@@ -367,6 +367,20 @@ FodyWeavers.xsd
 
 # Agent Codex files
 AGENTS.md
+/.codex/
+/doc/fsc.mob.client-plan.md
+/doc/net11-migration.md
+/doc/net11-readiness.md
+/doc/security-review.md
+/docs/file-transfer/progress.md
+/docs/file-transfer/specification.md
+/docs/scodeax-standardization-report.md
+/docs/superpowers/
+/docs/testing/evidence/
+/docs/testing/file-transfer-acceptance-matrix.md
+/docs/testing/file-transfer-final-report.md
+/docs/testing/file-transfer-performance-baseline.md
+/docs/testing/storage-performance.md
 
 * text=auto eol=lf
 

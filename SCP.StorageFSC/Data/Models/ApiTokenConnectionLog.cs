@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace SCP.StorageFSC.Data.Models
 {
     /// <summary>
@@ -75,6 +80,10 @@ namespace SCP.StorageFSC.Data.Models
         /// </summary>
         public string? UserAgent { get; set; }
 
+        /// <summary>
+        /// Formats a connection audit event for application logs.
+        /// </summary>
+        /// <returns>A summary of the outcome, token and tenant metadata, and request details.</returns>
         public override string ToString()
         {
             var status = IsSuccess ? "Success" : "Failed";

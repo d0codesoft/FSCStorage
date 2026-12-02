@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Handlers;
@@ -11,10 +16,19 @@ using System.Data;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises transactional storage commits, tenant usage, file references, multipart completion, and schema migration.
+/// </summary>
 public sealed class StorageCommitRepositoryTests : IDisposable
 {
+    /// <summary>
+    /// Unique temporary SQLite database path owned by this fixture.
+    /// </summary>
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"fsc-storage-commit-{Guid.NewGuid():N}.db");
 
+    /// <summary>
+    /// Verifies that creating and deleting an active file link adjust persisted tenant usage with the corresponding link changes.
+    /// </summary>
     [Fact]
     public async Task CommitAndDelete_UpdateLogicalTenantUsageWithinTheirTransactions()
     {
@@ -46,8 +60,16 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.NotNull(await new TenantFileRepository(new Factory(_path)).GetByTenantAndFileGuidAsync(tenant, first.TenantFile!.FileGuid, TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// Queries the persisted logical usage for a fixture tenant.
+    /// </summary>
+    /// <param name="tenant">Internal ID of a tenant seeded into the fixture.</param>
+    /// <returns>Tenant usage in bytes.</returns>
     private async Task<long> UsageAsync(Guid tenant) => (await new TenantRepository(new Factory(_path)).GetByIdAsync(tenant, TestContext.Current.CancellationToken))!.TotalSizeBytes;
 
+    /// <summary>
+    /// Verifies that re-committing the same key and content retains the file GUID and one content reference.
+    /// </summary>
     [Fact]
     public async Task Commit_ExternalKeySameContentPreservesOneReferenceAndStableFileGuid()
     {
@@ -63,6 +85,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Equal(1, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM tenant_files WHERE is_active=1;"));
     }
 
+    /// <summary>
+    /// Verifies that replacing content for an existing key moves the reference to the new stored file without losing the logical link.
+    /// </summary>
     [Fact]
     public async Task Commit_ExternalKeyReplacementMovesReferenceInOneTransaction()
     {
@@ -75,6 +100,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Equal(1, second.StoredFile.ReferenceCount);
     }
 
+    /// <summary>
+    /// Verifies that concurrent commits of identical content share one stored object and retain every logical file link.
+    /// </summary>
     [Fact]
     public async Task Commit_ConcurrentIdenticalContentCreatesOneStoredObjectAndAllReferences()
     {
@@ -86,6 +114,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Single(await Repository().GetAllStoredAsync(TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// Verifies that concurrent commits for the same external key converge on a single logical file.
+    /// </summary>
     [Fact]
     public async Task Commit_ConcurrentSameExternalKeyCreatesOneLogicalFile()
     {
@@ -96,6 +127,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Equal(1, (await Repository().FindBySha256Async(new string('A', 64), TestContext.Current.CancellationToken))!.ReferenceCount);
     }
 
+    /// <summary>
+    /// Verifies that a failed database write rolls back both stored content metadata and the tenant link.
+    /// </summary>
     [Fact]
     public async Task Commit_DatabaseFailureRollsBackStoredObjectAndTenantLink()
     {
@@ -106,6 +140,10 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Empty(await Repository().GetAllStoredAsync(TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// Verifies that incompatible metadata for an existing stored file causes the commit to fail.
+    /// </summary>
+    /// <param name="mismatch">Metadata mismatch to introduce before committing.</param>
     [Theory]
     [InlineData("crc")]
     [InlineData("size")]
@@ -123,6 +161,10 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Equal(1, (await repository.FindBySha256Async(candidate.Sha256, TestContext.Current.CancellationToken))!.ReferenceCount);
     }
 
+    /// <summary>
+    /// Verifies that no stored content reference is granted to an unavailable tenant.
+    /// </summary>
+    /// <param name="inactive">Whether to persist the tenant as inactive rather than omit it.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -135,6 +177,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Empty(await Repository().GetAllStoredAsync(TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// Verifies that the orphaned object's tombstone preserves the inactive file's foreign key and allows reuse of the stored ID.
+    /// </summary>
     [Fact]
     public async Task DeleteAndOrphanMark_RetainsTombstoneForInactiveForeignKeyAndCanReuseSameStoredId()
     {
@@ -155,6 +200,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Equal(1, replacement.StoredFile.ReferenceCount);
     }
 
+    /// <summary>
+    /// Verifies that orphan detection checks active links despite an invalid persisted reference count.
+    /// </summary>
     [Fact]
     public async Task MarkOrphan_UsesActualLinksEvenWhenPersistedCountIsWrong()
     {
@@ -165,6 +213,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Null(await Repository().MarkOrphanDeletedAsync(result.StoredFile.Id, TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// Verifies that a multipart commit completes the session together with its tenant link and that a repeat adds no duplicate link.
+    /// </summary>
     [Fact]
     public async Task Commit_MultipartCompletionAtomicallyCreatesTenantLinkAndIsIdempotent()
     {
@@ -185,6 +236,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => repository.CommitAsync(Candidate(), retry, uploadId, TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// Verifies that committing a session under the wrong tenant leaves the session and content metadata unchanged.
+    /// </summary>
     [Fact]
     public async Task Commit_MultipartWrongOwnerRollsBackAllChanges()
     {
@@ -196,6 +250,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Empty(await Repository().GetAllStoredAsync(TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// Verifies that failing to update the multipart session rolls back the stored object and its tenant link.
+    /// </summary>
     [Fact]
     public async Task Commit_MultipartSessionWriteFailureRollsBackContentAndLink()
     {
@@ -211,6 +268,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Equal(2, await verification.ExecuteScalarAsync<int>("SELECT status FROM multipart_upload_sessions WHERE upload_id=@UploadId;", new { UploadId = uploadId }));
     }
 
+    /// <summary>
+    /// Verifies that a failed reference-count update rolls back deactivation of the tenant file link.
+    /// </summary>
     [Fact]
     public async Task DeleteTenantFile_ReferenceWriteFailurePreservesActiveLink()
     {
@@ -224,6 +284,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Equal(1, (await Repository().FindBySha256Async(result.StoredFile.Sha256, TestContext.Current.CancellationToken))!.ReferenceCount);
     }
 
+    /// <summary>
+    /// Verifies that tenant deletion updates reference counts from the active links and rolls back when persistence fails.
+    /// </summary>
     [Fact]
     public async Task TenantDeletion_RecountsActualReferencesAtomicallyAndRollsBackOnFailure()
     {
@@ -241,6 +304,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Equal(1, (await Repository().FindBySha256Async(new string('A', 64), TestContext.Current.CancellationToken))!.ReferenceCount);
     }
 
+    /// <summary>
+    /// Verifies that the migration restores completed multipart links and repairs reference counts while preserving stored content metadata.
+    /// </summary>
     [Fact]
     public async Task Migration_BackfillsCompletedMultipartLinksAndRepairsReferenceCountsWithoutChangingContentMetadata()
     {
@@ -259,6 +325,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Equal(1, (await Repository().FindBySha256Async(candidate.Sha256, TestContext.Current.CancellationToken))!.ReferenceCount);
     }
 
+    /// <summary>
+    /// Verifies that conflicting ownership of a file GUID causes migration to fail without leaving partially created links.
+    /// </summary>
     [Fact]
     public async Task Migration_CrossTenantFileGuidCollisionFailsWithoutCreatingLinks()
     {
@@ -273,6 +342,9 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Equal(1, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM tenant_files;"));
     }
 
+    /// <summary>
+    /// Verifies that the migration does not recreate a completed multipart link that was intentionally deleted.
+    /// </summary>
     [Fact]
     public async Task Migration_PreservesIntentionalDeletionOfCompletedMultipartLink()
     {
@@ -287,6 +359,10 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.Equal(0, (await Repository().FindBySha256Async(committed.StoredFile.Sha256, TestContext.Current.CancellationToken))!.ReferenceCount);
     }
 
+    /// <summary>
+    /// Registers special Dapper type handling and initializes the database schema used by storage commit tests.
+    /// </summary>
+    /// <returns>Internal ID of the active tenant seeded into the database.</returns>
     private async Task<Guid> InitializeAsync()
     {
         DapperTypeHandlers.Register();
@@ -294,12 +370,24 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         Assert.True(await new DbSchemaV1().ApplyAsync(connection, null, null, TestContext.Current.CancellationToken));
         return await TenantAsync();
     }
+    /// <summary>
+    /// Inserts an active tenant into the fixture database.
+    /// </summary>
+    /// <returns>Persisted tenant with its generated identity.</returns>
     private async Task<Guid> TenantAsync()
     {
         var tenant = new Tenant { UserId = Guid.CreateVersion7(), ExternalTenantId = Guid.CreateVersion7(), Name = "Tenant", IsActive = true };
         await new TenantRepository(new Factory(_path)).InsertAsync(tenant, TestContext.Current.CancellationToken);
         return tenant.Id;
     }
+    /// <summary>
+    /// Persists a multipart session with the requested lifecycle state and optional stored-file link.
+    /// </summary>
+    /// <param name="tenant">Tenant owning the upload.</param>
+    /// <param name="status">State assigned to the fixture session.</param>
+    /// <param name="storedId">Optional stored-file ID to reference.</param>
+    /// <param name="fileSize">Declared file size in bytes.</param>
+    /// <returns>The persisted session.</returns>
     private async Task<Guid> SessionAsync(Guid tenant, MultipartUploadStatus status, Guid? storedId = null, long fileSize = 5)
     {
         var session = new MultipartUploadSession
@@ -311,24 +399,54 @@ public sealed class StorageCommitRepositoryTests : IDisposable
         await new MultipartUploadSessionRepository(new Factory(_path)).InsertAsync(session, TestContext.Current.CancellationToken);
         return session.UploadId;
     }
+    /// <summary>
+    /// Constructs stored-file metadata with a repeatable fingerprint and managed path.
+    /// </summary>
+    /// <param name="hash">Character repeated to distinguish candidate fingerprints.</param>
+    /// <returns>Metadata ready for a storage commit.</returns>
     private static StoredFile Candidate(char hash = 'A') => new()
     {
         Sha256 = new string(hash, 64), Crc32 = "A1B2C3D4", FileSize = 5, PhysicalPath = $"{hash}{hash}/{hash}{hash}/{new string(hash, 64)}.bin",
         OriginalFileName = "file.bin", ContentType = "application/octet-stream", ReferenceCount = 99
     };
+    /// <summary>
+    /// Constructs an active logical link with fixture filename and identity.
+    /// </summary>
+    /// <param name="tenant">Internal tenant ID that owns the link.</param>
+    /// <param name="externalKey">Optional key identifying the logical file to replace.</param>
+    /// <returns>Tenant file ready to pass to the commit repository.</returns>
     private static TenantFile Link(Guid tenant, string? externalKey = null) => new()
     {
         TenantId = tenant, FileGuid = Guid.CreateVersion7(), FileName = "file.bin", ExternalKey = externalKey, IsActive = true
     };
+    /// <summary>
+    /// Creates a transaction-backed storage commit repository connected to the fixture database.
+    /// </summary>
+    /// <returns>Commit repository for the current test.</returns>
     private StorageCommitRepository Repository() => new(new Factory(_path));
+    /// <summary>
+    /// Opens a SQLite connection to the current test fixture.
+    /// </summary>
+    /// <returns>An open database connection that the caller must dispose.</returns>
     private SqliteConnection Open()
     {
         var connection = new SqliteConnection($"Data Source={_path};Pooling=False;Foreign Keys=True;Default Timeout=30");
         connection.Open(); return connection;
     }
+    /// <summary>
+    /// Removes the temporary database used by the fixture.
+    /// </summary>
     public void Dispose() => File.Delete(_path);
+    /// <summary>
+    /// Creates SQLite connections for tests that exercise transactional commits and schema upgrades.
+    /// </summary>
+    /// <param name="path">Database file path.</param>
     private sealed class Factory(string path) : IDbConnectionFactory
     {
+        /// <summary>
+        /// Creates a SQLite connection configured for the fixture database.
+        /// </summary>
+        /// <returns>An unopened connection for the caller to manage.</returns>
         public IDbConnection CreateConnection() => new SqliteConnection($"Data Source={path};Pooling=False;Foreign Keys=True;Default Timeout=30");
     }
 }

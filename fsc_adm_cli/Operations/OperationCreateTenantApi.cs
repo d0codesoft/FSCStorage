@@ -1,16 +1,24 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using fsc_adm_cli.Infrastructure;
 using fsc_adm_cli.Services;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 namespace fsc_adm_cli.Operations
 {
+    /// <summary>Creates a tenant for an owner and issues its initial scoped token.</summary>
     public sealed class OperationCreateTenantApi : IUnitOperation
     {
+        /// <summary>Gets the command name used by the dispatcher.</summary>
         public string Key => "create-tenant-api";
 
+        /// <summary>Gets the command description shown in the help catalog.</summary>
         public string Description => "Creates a new tenant and API token.";
 
+        /// <summary>Gets the command usage and supported administrative switches.</summary>
         public string Usage =>
             """
             fsc_adm_cli create-tenant-api --tenant <name> [options]
@@ -19,6 +27,7 @@ namespace fsc_adm_cli.Operations
               --tenant <name>              Tenant name
 
             Optional:
+              --user-id <guid>            Tenant owner (default: signed-in administrator)
               --token <name>               API token name (default: "<tenant> API")
               --read                       Include read scope
               --write                      Include write scope
@@ -31,6 +40,11 @@ namespace fsc_adm_cli.Operations
             If no permission flags are passed, defaults are: read + write + delete.
             """;
 
+        /// <summary>Creates a tenant and emits the initial token for the requested permission set.</summary>
+        /// <param name="services">Dependency injection services registered for the CLI command.</param>
+        /// <param name="args">Command arguments used to resolve command options and values.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Zero after issuing the token, or two if the required tenant name is absent.</returns>
         public async Task<int> ExecuteAsync(IServiceProvider services, string[] args, CancellationToken cancellationToken = default)
         {
             var tenantName = CliArgReader.GetValue(args, "--tenant");
@@ -42,6 +56,7 @@ namespace fsc_adm_cli.Operations
             }
 
             var tokenName = CliArgReader.GetValue(args, "--token") ?? $"{tenantName} API";
+            var ownerId = CliArgReader.GetGuid(args, "--user-id");
             var explicitRead = CliArgReader.HasFlag(args, "--read");
             var explicitWrite = CliArgReader.HasFlag(args, "--write");
             var explicitDelete = CliArgReader.HasFlag(args, "--delete");
@@ -62,7 +77,9 @@ namespace fsc_adm_cli.Operations
             await using var client = await factory.CreateAsync(args, cancellationToken).ConfigureAwait(false);
 
             Console.WriteLine($"Creating tenant '{tenantName}'...");
-            var tenant = await client.CreateTenantAsync(tenantName, cancellationToken).ConfigureAwait(false);
+            var tenant = ownerId.HasValue
+                ? await client.CreateTenantForUserAsync(tenantName, ownerId.Value, cancellationToken).ConfigureAwait(false)
+                : await client.CreateTenantAsync(tenantName, cancellationToken).ConfigureAwait(false);
 
             Console.WriteLine($"Creating API token '{request.Name}'...");
             request.TenantId = tenant.Id;
@@ -82,8 +99,5 @@ namespace fsc_adm_cli.Operations
             return 0;
         }
 
-        public void ConfigureServices(HostApplicationBuilder builder)
-        {
-        }
     }
 }

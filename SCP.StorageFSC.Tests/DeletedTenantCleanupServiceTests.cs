@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -12,13 +17,31 @@ using System.Data;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises physical cleanup, tombstone retention, and retry behavior for deleted tenant data.
+/// </summary>
 public sealed class DeletedTenantCleanupServiceTests : IDisposable
 {
+    /// <summary>
+    /// Unique temporary directory containing files created by this test fixture.
+    /// </summary>
     private readonly string _root = Path.Combine(Path.GetTempPath(), "fsc-orphan-removal", Guid.NewGuid().ToString("N"));
+    /// <summary>
+    /// Gets whether Windows-specific assertions should run on the current host.
+    /// </summary>
     public static bool IsWindows => OperatingSystem.IsWindows();
+    /// <summary>
+    /// Gets the path of this fixture's SQLite database.
+    /// </summary>
     private string DatabasePath => Path.Combine(_root, "storage.db");
+    /// <summary>
+    /// Gets the application directories isolated under the fixture's temporary root.
+    /// </summary>
     private ApplicationPaths Paths => new() { BasePath = _root, DataPath = Path.Combine(_root, "data"), TempPath = Path.Combine(_root, "temp"), LogsPath = Path.Combine(_root, "logs") };
 
+    /// <summary>
+    /// Verifies that successful orphan cleanup removes content, preserves its tombstone, and completes the tenant cleanup marker.
+    /// </summary>
     [Fact]
     public async Task Cleanup_DeletesPhysicalOrphanRetainsTombstoneAndCompletesMarker()
     {
@@ -32,6 +55,9 @@ public sealed class DeletedTenantCleanupServiceTests : IDisposable
         Assert.False(await StorageObjectRemoval.TryRemoveAsync(file, Repository(), Paths, NullLogger.Instance, TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// Verifies that cleanup does not report a physical deletion when the target content is already absent.
+    /// </summary>
     [Fact]
     public async Task Cleanup_MissingPhysicalContentIsNotCountedAsADeletion()
     {
@@ -42,6 +68,9 @@ public sealed class DeletedTenantCleanupServiceTests : IDisposable
         Assert.True((await Repository().FindBySha256Async(file.Sha256, TestContext.Current.CancellationToken))!.IsDeleted);
     }
 
+    /// <summary>
+    /// Verifies that a locked orphan leaves its cleanup pending so a subsequent pass can remove the content.
+    /// </summary>
     [Fact(SkipUnless = nameof(IsWindows), Skip = "Windows sharing rules are required to deny deleting an open file.")]
     public async Task Cleanup_LockedOrphanRetainsMarkerAndRetriesTombstone()
     {
@@ -59,6 +88,9 @@ public sealed class DeletedTenantCleanupServiceTests : IDisposable
         Assert.Equal(1, retried.CleanedTenantCount);
     }
 
+    /// <summary>
+    /// Verifies that orphan removal acquires the publication gate before refreshing the stored file's reference count.
+    /// </summary>
     [Fact]
     public async Task Removal_ContentPublicationGatePrecedesFreshReferenceCheck()
     {
@@ -80,6 +112,9 @@ public sealed class DeletedTenantCleanupServiceTests : IDisposable
         Assert.False((await Repository().FindBySha256Async(file.Sha256, TestContext.Current.CancellationToken))!.IsDeleted);
     }
 
+    /// <summary>
+    /// Verifies that a stored path outside the storage root is protected and leaves cleanup pending.
+    /// </summary>
     [Fact]
     public async Task Cleanup_UnsafePathCannotDeleteOutsideRootOrCompleteMarker()
     {
@@ -94,6 +129,9 @@ public sealed class DeletedTenantCleanupServiceTests : IDisposable
         Assert.False((await Repository().FindBySha256Async(file.Sha256, TestContext.Current.CancellationToken))!.IsDeleted);
     }
 
+    /// <summary>
+    /// Verifies that batched GUIDs match persisted binary IDs and that a failed batch does not partially complete cleanup.
+    /// </summary>
     [Fact]
     public async Task MarkCleanupCompleted_BindsGuidBatchThroughHandlersAndRollsBackTogether()
     {
@@ -114,6 +152,11 @@ public sealed class DeletedTenantCleanupServiceTests : IDisposable
         Assert.Empty(await Markers().GetPendingCleanupAsync(TestContext.Current.CancellationToken));
     }
 
+    /// <summary>
+    /// Initializes the schema and seeds metadata for an orphan eligible for tenant cleanup.
+    /// </summary>
+    /// <param name="createFile">Whether to create the corresponding physical object as well as its metadata.</param>
+    /// <returns>Stored-file metadata for the orphan seeded in the fixture database.</returns>
     private async Task<StoredFile> InitializeAsync(bool createFile)
     {
         Directory.CreateDirectory(Paths.DataPath);
@@ -133,17 +176,49 @@ public sealed class DeletedTenantCleanupServiceTests : IDisposable
         { TenantId = Guid.CreateVersion7(), UserId = Guid.CreateVersion7(), TenantGuid = Guid.CreateVersion7(), TenantName = "Deleted", DeletedUtc = DateTime.UtcNow }, TestContext.Current.CancellationToken);
         return file;
     }
+    /// <summary>
+    /// Resolves an orphan's stored path under the fixture data directory.
+    /// </summary>
+    /// <param name="file">Stored object whose relative path is resolved.</param>
+    /// <returns>Absolute file path to use for fixture assertions.</returns>
     private string PhysicalPath(StoredFile file) => Path.Combine(Paths.DataPath, file.PhysicalPath);
+    /// <summary>
+    /// Creates the stored-file repository used to inspect the cleanup database.
+    /// </summary>
+    /// <returns>Repository connected to the fixture.</returns>
     private StorageCommitRepository Repository() => new(new Factory(DatabasePath));
+    /// <summary>
+    /// Creates the repository that records pending and completed tenant cleanup.
+    /// </summary>
+    /// <returns>Deleted-tenant repository connected to the fixture.</returns>
     private DeletedTenantRepository Markers() => new(new Factory(DatabasePath));
+    /// <summary>
+    /// Constructs the cleanup service with fixture repositories and isolated storage paths.
+    /// </summary>
+    /// <returns>Service ready to run a cleanup pass.</returns>
     private DeletedTenantCleanupService Service() => new(Markers(), Repository(), Paths, NullLogger<DeletedTenantCleanupService>.Instance);
+    /// <summary>
+    /// Opens a SQLite connection to the current test fixture.
+    /// </summary>
+    /// <returns>An open database connection that the caller must dispose.</returns>
     private SqliteConnection Open()
     {
         var connection = new SqliteConnection($"Data Source={DatabasePath};Pooling=False;Foreign Keys=True"); connection.Open(); return connection;
     }
+    /// <summary>
+    /// Removes the temporary directory and any content created by the test.
+    /// </summary>
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    /// <summary>
+    /// Opens connections to the temporary SQLite database used by deletion cleanup tests.
+    /// </summary>
+    /// <param name="path">Database file path.</param>
     private sealed class Factory(string path) : IDbConnectionFactory
     {
+        /// <summary>
+        /// Creates a SQLite connection configured for the fixture database.
+        /// </summary>
+        /// <returns>An unopened connection for the caller to manage.</returns>
         public IDbConnection CreateConnection() => new SqliteConnection($"Data Source={path};Pooling=False;Foreign Keys=True");
     }
 }

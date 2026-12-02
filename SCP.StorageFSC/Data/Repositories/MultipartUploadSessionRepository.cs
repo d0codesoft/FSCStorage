@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Models;
@@ -7,15 +12,26 @@ using static Dapper.SqlMapper;
 
 namespace scp.filestorage.Data.Repositories
 {
+    /// <summary>
+    /// Stores multipart session records and applies expiration and retention queries.
+    /// </summary>
     public sealed class MultipartUploadSessionRepository : IMultipartUploadSessionRepository
     {
+        /// <summary>
+        /// Factory used to open connections for multipart metadata operations.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the multipart metadata repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory used to open database connections for this repository.</param>
         public MultipartUploadSessionRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<Guid> InsertAsync(
             MultipartUploadSession session,
             CancellationToken cancellationToken = default)
@@ -134,6 +150,7 @@ namespace scp.filestorage.Data.Repositories
             return session.Id;
         }
 
+        /// <inheritdoc />
         public async Task<MultipartUploadSession?> GetByIdAsync(
             Guid id,
             CancellationToken cancellationToken = default)
@@ -167,6 +184,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<MultipartUploadSession?> GetByUploadIdAsync(
             Guid uploadId,
             CancellationToken cancellationToken = default)
@@ -200,6 +218,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<MultipartUploadSession>> GetByTenantIdAsync(
             Guid tenantId,
             CancellationToken cancellationToken = default)
@@ -235,6 +254,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<MultipartUploadSession>> GetExpiredPendingAsync(
             DateTime utcNow,
             CancellationToken cancellationToken = default)
@@ -279,6 +299,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<MultipartUploadSession>> GetByStatusAsync(
             MultipartUploadStatus status,
             CancellationToken cancellationToken = default)
@@ -339,6 +360,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> UpdateAsync(
             MultipartUploadSession session,
             CancellationToken cancellationToken = default)
@@ -425,6 +447,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> UpdateStatusAsync(
             Guid id,
             MultipartUploadStatus status,
@@ -483,6 +506,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> TouchUpdatedAsync(
             Guid id,
             DateTime updatedUtc,
@@ -523,6 +547,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<bool> DeleteAsync(
             Guid id,
             CancellationToken cancellationToken = default)
@@ -557,6 +582,7 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <inheritdoc />
         public async Task<int> DeleteTerminalOlderThanAsync(
             DateTime cutoffUtc,
             CancellationToken cancellationToken = default)
@@ -598,6 +624,9 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        /// <summary>
+        /// Base selection mapping multipart table columns into the metadata model.
+        /// </summary>
         private const string SelectBaseSql = """
             SELECT
                 id AS Id,

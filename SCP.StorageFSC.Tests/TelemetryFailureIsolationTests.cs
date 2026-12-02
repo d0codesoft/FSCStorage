@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Http;
 using scp.filestorage.Common;
 using SCP.StorageFSC.Services;
@@ -5,9 +10,15 @@ using System.Diagnostics.Metrics;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises isolation between successful service operations and exceptions thrown by telemetry listeners.
+/// </summary>
 [Collection("Storage metrics")]
 public sealed class TelemetryFailureIsolationTests
 {
+    /// <summary>
+    /// Verifies that a failing listener cannot interrupt bandwidth scheduling or strand a prepaid reservation.
+    /// </summary>
     [Fact]
     public async Task ThrowingThrottleListener_DoesNotEscapeSchedulerOrLeakPrepaidReservations()
     {
@@ -30,6 +41,9 @@ public sealed class TelemetryFailureIsolationTests
         Assert.Equal(2, clock.CreatedTimers);
     }
 
+    /// <summary>
+    /// Verifies that storage stages content and exposes diagnostic state even when its telemetry listener throws.
+    /// </summary>
     [Fact]
     public async Task ThrowingStorageListener_DoesNotBreakSuccessfulStagingOrDiagnosticReads()
     {
@@ -45,6 +59,9 @@ public sealed class TelemetryFailureIsolationTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
     }
 
+    /// <summary>
+    /// Verifies that an HTTP metrics listener failure leaves a successful transfer response intact.
+    /// </summary>
     [Fact]
     public async Task ThrowingHttpListener_DoesNotTurnSuccessfulResponseIntoAnException()
     {
@@ -54,6 +71,12 @@ public sealed class TelemetryFailureIsolationTests
         Assert.Equal(200, context.Response.StatusCode);
     }
 
+    /// <summary>
+    /// Starts a listener that throws when the selected instrument reports a measurement.
+    /// </summary>
+    /// <param name="meterName">Meter to observe.</param>
+    /// <param name="instrumentName">Instrument selected within the meter.</param>
+    /// <returns>Active listener, which the caller must dispose.</returns>
     private static MeterListener ThrowingListener(string meterName, string instrumentName)
     {
         var listener = new MeterListener();

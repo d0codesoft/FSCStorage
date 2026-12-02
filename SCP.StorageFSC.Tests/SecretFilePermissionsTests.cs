@@ -1,11 +1,22 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using FscStorage.Security;
 using System.Security.AccessControl;
 using System.Security.Principal;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises permission changes for newly created and existing files that hold secrets.
+/// </summary>
 public sealed class SecretFilePermissionsTests
 {
+    /// <summary>
+    /// Verifies that a newly created secret receives restricted permissions at creation.
+    /// </summary>
     [Fact]
     public void CreateNewFile_ProtectsSecretAtCreation()
     {
@@ -27,6 +38,9 @@ public sealed class SecretFilePermissionsTests
         }
     }
 
+    /// <summary>
+    /// Verifies that protecting an existing secret removes general read access.
+    /// </summary>
     [Fact]
     public void ProtectFile_RemovesBroadReadAccess()
     {
@@ -56,6 +70,9 @@ public sealed class SecretFilePermissionsTests
         }
     }
 
+    /// <summary>
+    /// Verifies that a designated service account can read the secret without acquiring write permission.
+    /// </summary>
     [Fact]
     public void ProtectFile_GrantsServiceAccountReadWithoutWrite()
     {
@@ -88,6 +105,10 @@ public sealed class SecretFilePermissionsTests
         }
     }
 
+    /// <summary>
+    /// Checks that the fixture secret denies broad access under the current operating system.
+    /// </summary>
+    /// <param name="path">Path to the file whose permissions are inspected.</param>
     private static void AssertRestricted(string path)
     {
         if (OperatingSystem.IsWindows())

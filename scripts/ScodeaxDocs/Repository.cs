@@ -1,0 +1,258 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
+using System.Diagnostics;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace ScodeaxDocs;
+
+/// <summary>
+/// Stores source bytes and the encoding used to read and write them.
+/// </summary>
+/// <param name="Path">Git-relative path with slash separators.</param>
+/// <param name="Bytes">Unmodified on-disk bytes.</param>
+/// <param name="Encoding">Encoding that decoded the file.</param>
+/// <param name="PrefixLength">Number of bytes in the encoding preamble.</param>
+/// <param name="Text">Source text without the preamble.</param>
+internal sealed record SourceFile(string Path, byte[] Bytes, Encoding Encoding, int PrefixLength, string Text)
+{
+    /// <summary>
+    /// Reads the source file and detects a Unicode byte-order mark if present.
+    /// </summary>
+    /// <param name="root">Directory containing the source file.</param>
+    /// <param name="path">Git-relative source path.</param>
+    /// <returns>The decoded source and its original bytes.</returns>
+    internal static SourceFile Read(string root, string path)
+    {
+        var bytes = File.ReadAllBytes(System.IO.Path.Combine(root, path));
+        using var reader = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false, true));
+        try
+        {
+            var text = reader.ReadToEnd();
+            var encoding = reader.CurrentEncoding;
+            var prefix = encoding.GetPreamble();
+            var prefixLength = bytes.AsSpan().StartsWith(prefix) ? prefix.Length : 0;
+            return new SourceFile(path, bytes, encoding, prefixLength, text);
+        }
+        catch (DecoderFallbackException)
+        {
+            return new SourceFile(path, bytes, Encoding.Latin1, 0, Encoding.Latin1.GetString(bytes));
+        }
+    }
+
+    /// <summary>
+    /// Parses source with documentation diagnostics enabled.
+    /// </summary>
+    /// <param name="options">Project parse options when available.</param>
+    /// <returns>The parsed source tree with its repository-relative path.</returns>
+    internal SyntaxTree Parse(CSharpParseOptions? options = null) =>
+        CSharpSyntaxTree.ParseText(Text, (options ?? new CSharpParseOptions(LanguageVersion.Latest))
+            .WithDocumentationMode(DocumentationMode.Diagnose), Path);
+}
+
+/// <summary>
+/// Discovers Git-managed inputs and applies SCODEAX ownership and generation exclusions.
+/// </summary>
+internal static class Repository
+{
+    /// <summary>
+    /// Stores the four required copyright lines in source order.
+    /// </summary>
+    internal const string Header = "// ============================================================================\n" +
+        "// SCODEAX | Software Engineering & Systems\n" +
+        "// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.\n" +
+        "// ============================================================================";
+
+    /// <summary>
+    /// Builds the Git inventory without traversing ignored paths or submodules.
+    /// </summary>
+    /// <param name="root">Git working tree root.</param>
+    /// <returns>Existing tracked and nonignored untracked files in ordinal path order.</returns>
+    internal static string[] Paths(string root) => Run(root, "git", "-c", $"safe.directory={root.Replace('\\', '/')}",
+            "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        .Split('\0', StringSplitOptions.RemoveEmptyEntries)
+        .Distinct(StringComparer.Ordinal)
+        .Where(path => File.Exists(Path.Combine(root, path)))
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
+    /// <summary>
+    /// Identifies a source file that needs separate ownership or generation treatment.
+    /// </summary>
+    /// <param name="source">Candidate source file.</param>
+    /// <returns>The exclusion reason, or null for eligible source.</returns>
+    internal static string? Exclusion(SourceFile source)
+    {
+        var segments = source.Path.Split('/');
+        var directories = segments[..^1];
+        if (directories.Any(segment => segment.ToLowerInvariant() is "bin" or "obj" or ".git" or ".vs"))
+            return "Generated or workspace directory";
+        if (directories.Any(segment => segment.ToLowerInvariant() is "packages" or "node_modules" or "vendor"
+                or "vendored" or "thirdparty" or "third_party" or "third-party" or "external"))
+            return "Third-party directory";
+        if (segments[^1].ToLowerInvariant().EndsWith(".g.cs") ||
+            segments[^1].ToLowerInvariant().EndsWith(".g.i.cs") ||
+            segments[^1].ToLowerInvariant().EndsWith(".generated.cs"))
+            return "Generated source";
+
+        var root = source.Parse().GetRoot();
+        if (source.Text.Contains("<auto-generated", StringComparison.OrdinalIgnoreCase) &&
+            root.DescendantTrivia().Any(trivia => trivia.Kind() is SyntaxKind.SingleLineCommentTrivia or
+                SyntaxKind.MultiLineCommentTrivia or SyntaxKind.SingleLineDocumentationCommentTrivia or
+                SyntaxKind.MultiLineDocumentationCommentTrivia &&
+                trivia.ToFullString().Contains("<auto-generated", StringComparison.OrdinalIgnoreCase)))
+            return "Generated source";
+        var leading = root.GetLeadingTrivia()
+            .Where(trivia => trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) ||
+                trivia.IsKind(SyntaxKind.MultiLineCommentTrivia));
+        return leading
+            .SelectMany(trivia => Lines(trivia.ToFullString()))
+            .Any(line => line.Contains("Copyright", StringComparison.OrdinalIgnoreCase) &&
+                !line.Contains("Alexandr Maievsky", StringComparison.OrdinalIgnoreCase))
+            ? "Unresolved copyright ownership"
+            : null;
+    }
+
+    /// <summary>
+    /// Splits file contents into logical lines across supported newline conventions.
+    /// </summary>
+    /// <param name="text">Text to split.</param>
+    /// <returns>The lines without their separators.</returns>
+    internal static string[] Lines(string text) => text.ReplaceLineEndings("\n").Split('\n');
+
+    /// <summary>
+    /// Checks whether an existing empty first line can separate a new copyright header from the source.
+    /// </summary>
+    /// <param name="text">Decoded source text.</param>
+    /// <returns>True when exactly one empty line precedes the source.</returns>
+    internal static bool HasReusableHeaderSeparator(string text)
+    {
+        var lines = Lines(text);
+        return lines.Length > 1 && lines[0].Length == 0 && !string.IsNullOrWhiteSpace(lines[1]);
+    }
+
+    /// <summary>
+    /// Checks the leading copyright and the blank line immediately after it.
+    /// </summary>
+    /// <param name="source">Eligible source file.</param>
+    /// <returns>A validation message, or null when the header is valid.</returns>
+    internal static string? HeaderIssue(SourceFile source)
+    {
+        var lines = Lines(source.Text);
+        const string brand = "// SCODEAX | Software Engineering & Systems";
+        if (lines.Count(line => line == brand) > 1 &&
+            source.Parse().GetRoot().DescendantTrivia().Count(trivia =>
+                trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) && trivia.ToFullString() == brand) > 1)
+            return "Duplicate SCODEAX copyright header";
+        if (!lines.Take(4).SequenceEqual(Lines(Header)))
+            return lines.Take(8).Any(line => line.Contains("SCODEAX", StringComparison.OrdinalIgnoreCase))
+                ? "Incorrect SCODEAX copyright header"
+                : "Missing SCODEAX copyright header";
+        if (lines.Length < 6 || lines[4].Length != 0 || string.IsNullOrWhiteSpace(lines[5]))
+            return "SCODEAX copyright header must be followed by exactly one blank line";
+        return null;
+    }
+
+    /// <summary>
+    /// Inserts missing copyright headers when ownership and source encoding are clear.
+    /// </summary>
+    /// <param name="root">Working directory to update.</param>
+    /// <param name="sources">Eligible sources to consider.</param>
+    /// <returns>The number of headers inserted.</returns>
+    internal static int NormalizeHeaders(string root, IEnumerable<SourceFile> sources)
+    {
+        var updated = 0;
+        foreach (var source in sources)
+        {
+            if (HeaderIssue(source) != "Missing SCODEAX copyright header")
+                continue;
+            var leading = source.Parse().GetRoot().GetLeadingTrivia().ToFullString();
+            var reuseSeparator = HasReusableHeaderSeparator(source.Text);
+            if (leading.Contains("copyright", StringComparison.OrdinalIgnoreCase) ||
+                leading.Contains("SPDX", StringComparison.OrdinalIgnoreCase) ||
+                !reuseSeparator && string.IsNullOrWhiteSpace(Lines(source.Text)[0]))
+            {
+                Console.WriteLine($"{source.Path}: header requires ownership or license review");
+                continue;
+            }
+
+            var firstBreak = source.Text.IndexOfAny(['\r', '\n']);
+            var newline = firstBreak >= 0 && source.Text[firstBreak] == '\r'
+                ? source.Text.AsSpan(firstBreak).StartsWith("\r\n") ? "\r\n" : "\r"
+                : "\n";
+            var prefix = source.Encoding.GetBytes(Header.Replace("\n", newline) + newline +
+                (reuseSeparator ? "" : newline));
+            var path = Path.Combine(root, source.Path);
+            if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+            {
+                Console.WriteLine($"{source.Path}: source link requires ownership review");
+                continue;
+            }
+            if (!source.Bytes.AsSpan().SequenceEqual(File.ReadAllBytes(path)))
+            {
+                Console.WriteLine($"{source.Path}: source changed during normalization");
+                continue;
+            }
+            var temporary = Path.Combine(Path.GetDirectoryName(path)!, Path.GetRandomFileName());
+            var created = false;
+            try
+            {
+                using (var file = new FileStream(temporary, FileMode.CreateNew))
+                {
+                    created = true;
+                    file.Write(source.Bytes.AsSpan(0, source.PrefixLength));
+                    file.Write(prefix);
+                    file.Write(source.Bytes.AsSpan(source.PrefixLength));
+                }
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(temporary, File.GetUnixFileMode(path));
+                File.Move(temporary, path, overwrite: true);
+            }
+            finally
+            {
+                if (created)
+                    File.Delete(temporary);
+            }
+            updated++;
+        }
+        return updated;
+    }
+
+    /// <summary>
+    /// Runs a Git or SDK command with arguments passed directly to the process.
+    /// </summary>
+    /// <param name="root">Working directory for the process.</param>
+    /// <param name="executable">Program to start.</param>
+    /// <param name="arguments">Separate command arguments.</param>
+    /// <returns>The command's standard output.</returns>
+    internal static string Run(string root, string executable, params string[] arguments)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = root,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            UseShellExecute = false
+        };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException($"Cannot start {executable}.");
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+        {
+            var detail = error.Result.Trim();
+            if (detail.Length == 0)
+                detail = output.Result.Trim();
+            throw new InvalidOperationException($"{executable} exited with {process.ExitCode}: {detail}");
+        }
+        return output.Result;
+    }
+}

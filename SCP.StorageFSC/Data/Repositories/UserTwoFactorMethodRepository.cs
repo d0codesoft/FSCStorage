@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using Microsoft.Data.Sqlite;
 using scp.filestorage.Data.Models;
@@ -6,15 +11,26 @@ using System.Data;
 
 namespace scp.filestorage.Data.Repositories
 {
+    /// <summary>
+    /// Stores second-factor enrollment state, including atomic authenticator replay and account-state checks.
+    /// </summary>
     public sealed class UserTwoFactorMethodRepository : IUserTwoFactorMethodRepository
     {
+        /// <summary>
+        /// Connection factory for second-factor queries and enrollment updates.
+        /// </summary>
         private readonly IDbConnectionFactory _connectionFactory;
 
+        /// <summary>
+        /// Initializes a new instance of the repository.
+        /// </summary>
+        /// <param name="connectionFactory">Factory supplying connections for second-factor queries and enrollment updates.</param>
         public UserTwoFactorMethodRepository(IDbConnectionFactory connectionFactory)
         {
             _connectionFactory = connectionFactory;
         }
 
+        /// <inheritdoc />
         public async Task<bool> InsertAsync(UserTwoFactorMethod method, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -39,6 +55,7 @@ namespace scp.filestorage.Data.Repositories
             return await ExecuteAsync(sql, ToDbParams(method), $"Failed to insert 2FA method '{method.Id}'.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<UserTwoFactorMethod?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = SelectSql + """
@@ -50,6 +67,7 @@ namespace scp.filestorage.Data.Repositories
             return QuerySingleAsync(sql, new { Id = id }, $"Failed to load 2FA method '{id}'.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<IReadOnlyList<UserTwoFactorMethod>> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             const string sql = SelectSql + """
@@ -61,6 +79,7 @@ namespace scp.filestorage.Data.Repositories
             return await QueryListAsync(sql, new { UserId = userId }, $"Failed to load 2FA methods for user '{userId}'.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<UserTwoFactorMethod?> GetDefaultAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             const string sql = SelectSql + """
@@ -75,6 +94,7 @@ namespace scp.filestorage.Data.Repositories
             return QuerySingleAsync(sql, new { UserId = userId }, $"Failed to load default 2FA method for user '{userId}'.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<UserTwoFactorMethod?> GetByUserAndTypeAsync(Guid userId, TwoFactorMethodType methodType, CancellationToken cancellationToken = default)
         {
             const string sql = SelectSql + """
@@ -87,6 +107,7 @@ namespace scp.filestorage.Data.Repositories
             return QuerySingleAsync(sql, new { UserId = userId, MethodType = (int)methodType }, $"Failed to load 2FA method for user '{userId}'.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> UpdateAsync(UserTwoFactorMethod method, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -116,12 +137,14 @@ namespace scp.filestorage.Data.Repositories
             return ExecuteAsync(sql, ToDbParams(method), $"Failed to update 2FA method '{method.Id}'.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = "DELETE FROM user_two_factor_methods WHERE id = @Id;";
             return ExecuteAsync(sql, new { Id = id }, $"Failed to delete 2FA method '{id}'.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> TryUseTimeStepAsync(Guid id, string secretEncrypted, long timeStep, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -137,6 +160,7 @@ namespace scp.filestorage.Data.Repositories
             return ExecuteAsync(sql, new { Id = id, SecretEncrypted = secretEncrypted, TimeStep = timeStep, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, "Failed to consume authenticator time step.", cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> RecordFailedAttemptAsync(Guid id, CancellationToken cancellationToken = default)
         {
             const string sql = """
@@ -151,6 +175,14 @@ namespace scp.filestorage.Data.Repositories
             return ExecuteAsync(sql, new { Id = id, UtcNow = DateTime.UtcNow, LockedUntilUtc = DateTime.UtcNow.AddMinutes(15), RowVersion = Guid.NewGuid() }, "Failed to record authenticator attempt.", cancellationToken);
         }
 
+        /// <summary>
+        /// Executes a method mutation and wraps data mapping or provider errors with operation context.
+        /// </summary>
+        /// <param name="sql">Statement that changes enrollment state.</param>
+        /// <param name="parameters">Values bound to the mutation.</param>
+        /// <param name="message">Failure context for mapping or database errors.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True if at least one row changed. Otherwise, false.</returns>
         private async Task<bool> ExecuteAsync(string sql, object parameters, string message, CancellationToken cancellationToken)
         {
             try
@@ -164,6 +196,7 @@ namespace scp.filestorage.Data.Repositories
             catch (SqliteException ex) { throw new RepositoryException($"{message} Database error.", ex); }
         }
 
+        /// <inheritdoc />
         public Task<bool> TryConfirmAuthenticatorAsync(Guid userId, string securityStamp, Guid methodId, Guid methodRowVersion, long timeStep, string newSecurityStamp, CancellationToken cancellationToken = default)
         {
             const string userSql = """
@@ -186,6 +219,7 @@ namespace scp.filestorage.Data.Repositories
             return UpdateUserAndMethodsAsync(userSql, methodSql, new { UserId = userId, SecurityStamp = securityStamp, NewSecurityStamp = newSecurityStamp, MethodId = methodId, ExpectedRowVersion = methodRowVersion, TimeStep = timeStep, MethodType = (int)TwoFactorMethodType.AuthenticatorApp, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, requireMethodUpdate: true, cancellationToken);
         }
 
+        /// <inheritdoc />
         public Task<bool> TryDisableForUserAsync(Guid userId, string securityStamp, string newSecurityStamp, CancellationToken cancellationToken = default)
         {
             const string userSql = """
@@ -203,6 +237,15 @@ namespace scp.filestorage.Data.Repositories
             return UpdateUserAndMethodsAsync(userSql, methodSql, new { UserId = userId, SecurityStamp = securityStamp, NewSecurityStamp = newSecurityStamp, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, requireMethodUpdate: false, cancellationToken);
         }
 
+        /// <summary>
+        /// Applies account and enrollment changes in one transaction and checks the required row counts before committing.
+        /// </summary>
+        /// <param name="userSql">Guarded account update expected to affect one row.</param>
+        /// <param name="methodSql">Enrollment mutation to run if the account guard succeeds.</param>
+        /// <param name="parameters">Bindings shared by the account and method commands.</param>
+        /// <param name="requireMethodUpdate">Whether the enrollment command must affect exactly one row.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>True if all required updates committed. Otherwise, false.</returns>
         private async Task<bool> UpdateUserAndMethodsAsync(string userSql, string methodSql, object parameters, bool requireMethodUpdate, CancellationToken cancellationToken)
         {
             try
@@ -223,6 +266,14 @@ namespace scp.filestorage.Data.Repositories
             catch (SqliteException ex) { throw new RepositoryException("Failed to update two-factor security state due to database error.", ex); }
         }
 
+        /// <summary>
+        /// Reads one enrolled method using the supplied query and wraps provider errors.
+        /// </summary>
+        /// <param name="sql">SQL query projecting enrollment metadata.</param>
+        /// <param name="parameters">Values bound to the query.</param>
+        /// <param name="message">Failure context for mapping or database errors.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The matching enrollment, or null when no row matches.</returns>
         private async Task<UserTwoFactorMethod?> QuerySingleAsync(string sql, object parameters, string message, CancellationToken cancellationToken)
         {
             try
@@ -235,6 +286,14 @@ namespace scp.filestorage.Data.Repositories
             catch (SqliteException ex) { throw new RepositoryException($"{message} Database error.", ex); }
         }
 
+        /// <summary>
+        /// Reads matching enrollments using the supplied query and materializes the results.
+        /// </summary>
+        /// <param name="sql">SQL query projecting enrollment metadata.</param>
+        /// <param name="parameters">Values bound to the query.</param>
+        /// <param name="message">Failure context for mapping or database errors.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The matching rows in query order.</returns>
         private async Task<IReadOnlyList<UserTwoFactorMethod>> QueryListAsync(string sql, object parameters, string message, CancellationToken cancellationToken)
         {
             try
@@ -248,6 +307,11 @@ namespace scp.filestorage.Data.Repositories
             catch (SqliteException ex) { throw new RepositoryException($"{message} Database error.", ex); }
         }
 
+        /// <summary>
+        /// Projects an enrollment and its verification state to SQL bindings.
+        /// </summary>
+        /// <param name="method">Enrollment metadata to persist.</param>
+        /// <returns>Named values for enrollment writes.</returns>
         private static object ToDbParams(UserTwoFactorMethod method) => new
         {
             method.Id,
@@ -270,6 +334,9 @@ namespace scp.filestorage.Data.Repositories
             method.RowVersion
         };
 
+        /// <summary>
+        /// Base projection mapping stored second-factor enrollment fields to their model.
+        /// </summary>
         private const string SelectSql = """
             SELECT
                 id AS Id,

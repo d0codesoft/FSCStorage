@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace SCP.StorageFSC.Data.Models
 {
     /// <summary>
@@ -36,6 +41,9 @@ namespace SCP.StorageFSC.Data.Models
         /// </summary>
         public bool IsActive { get; set; }
 
+        /// <summary>
+        /// Gets or sets whether the token grants administrative access.
+        /// </summary>
         public bool IsAdmin { get; set; }
 
         /// <summary>

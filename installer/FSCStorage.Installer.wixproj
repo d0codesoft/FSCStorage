@@ -4,9 +4,11 @@
     <OutputType>Package</OutputType>
     <Platform>x64</Platform>
     <Cultures>en-US;uk-UA</Cultures>
+    <IntermediateOutputPath Condition="'$(IntermediateOutputPath)' == ''">obj\wix7\$(Platform)\$(Configuration)\</IntermediateOutputPath>
+    <OutputPath Condition="'$(OutputPath)' == ''">$(BaseOutputPath)installer\$(Platform)\$(Configuration)\</OutputPath>
     <ProductVersion Condition="'$(ProductVersion)' == ''">$(Version)</ProductVersion>
     <PublishRuntime Condition="'$(PublishRuntime)' == ''">win-x64</PublishRuntime>
-    <PublishOutput>$(MSBuildThisFileDirectory)..\publish\$(PublishRuntime)</PublishOutput>
+    <PublishOutput>$(MSBuildThisFileDirectory)obj\payload\$(Configuration)\$(PublishRuntime)</PublishOutput>
     <DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(PublishOutput)</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
@@ -14,6 +16,7 @@
     <PackageReference Include="WixToolset.Util.wixext" Version="7.0.1" />
     <ProjectReference Include="..\SCP.StorageFSC\scp.filestorage.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\fsc_adm_cli\fsc_adm_cli.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\scp_fs_cli\scp_fs_cli.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="FSCStorage.InstallerTool\FSCStorage.InstallerTool.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
   <Target Name="PublishFscStorage" BeforeTargets="BeforeBuild" DependsOnTargets="ResolveProjectReferences">
@@ -21,6 +24,7 @@
     <MakeDir Directories="$(PublishOutput)" />
 	  <Exec WorkingDirectory="$(MSBuildThisFileDirectory).." Command="dotnet publish &quot;SCP.StorageFSC\scp.filestorage.csproj&quot; --configuration &quot;$(Configuration)&quot; --runtime &quot;$(PublishRuntime)&quot; --self-contained true --output &quot;$(PublishOutput)&quot; /p:PublishSingleFile=false /p:BuildingMsi=true" />
 	  <Exec WorkingDirectory="$(MSBuildThisFileDirectory).." Command="dotnet publish &quot;fsc_adm_cli\fsc_adm_cli.csproj&quot; --configuration &quot;$(Configuration)&quot; --runtime &quot;$(PublishRuntime)&quot; --self-contained true --output &quot;$(PublishOutput)&quot; /p:PublishSingleFile=false" />
+	  <Exec WorkingDirectory="$(MSBuildThisFileDirectory).." Command="dotnet publish &quot;scp_fs_cli\scp_fs_cli.csproj&quot; --configuration &quot;$(Configuration)&quot; --runtime &quot;$(PublishRuntime)&quot; --self-contained true --output &quot;$(PublishOutput)\tools\scp_fs_cli&quot; /p:PublishSingleFile=true" />
 	  <Exec WorkingDirectory="$(MSBuildThisFileDirectory).." Command="dotnet publish &quot;installer\FSCStorage.InstallerTool\FSCStorage.InstallerTool.csproj&quot; --configuration &quot;$(Configuration)&quot; --runtime &quot;$(PublishRuntime)&quot; --self-contained true --output &quot;$(PublishOutput)&quot; /p:PublishSingleFile=false" />
   </Target>
 </Project>

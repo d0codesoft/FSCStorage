@@ -1,9 +1,19 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using fsc_adm_cli.Services;
 
 namespace fsc_adm_cli.Infrastructure
 {
+    /// <summary>Resolves administrative credentials and constructs an authenticated API client on demand.</summary>
     public sealed class AdminCliClientFactory
     {
+        /// <summary>Combines service and login settings with environment overrides and prompts securely for a missing password.</summary>
+        /// <param name="args">Command arguments used to resolve command options and values.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>Configured administrative HTTP client owned by the caller.</returns>
         public async Task<FscAdminApiClient> CreateAsync(string[] args, CancellationToken cancellationToken = default)
         {
             var serviceUrl = CliArgReader.GetValue(args, "--service-url")
@@ -27,6 +37,9 @@ namespace fsc_adm_cli.Infrastructure
                 CliArgReader.HasFlag(args, "--use-recovery-code"));
         }
 
+        /// <summary>Selects an explicit or environment path before searching standard bootstrap file locations.</summary>
+        /// <param name="explicitPath">Explicit file path, or null to use the relevant default search.</param>
+        /// <returns>Absolute path of the selected configuration file or the first default candidate.</returns>
         private static string ResolveAdminConfPath(string? explicitPath)
         {
             if (!string.IsNullOrWhiteSpace(explicitPath))

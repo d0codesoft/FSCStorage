@@ -14,4 +14,4 @@ Schema V9 adds revision metadata without rewriting existing setting strings. Mis
 
 Authenticated upload clients can GET `/api/multipart/capabilities` with write permission to obtain effective `minPartSizeBytes`, `maxPartSizeBytes`, `maxParts`, and `maxSingleFileBytes`. CLI part selection uses this response, including the maximum part-count constraint, rather than hardcoded default sizes.
 
-Evidence: [real HTTPS P2 checkpoint](../testing/evidence/transfer-p2-checkpoint-20261202.json), `FileTransferSettingsPersistenceTests`, `SettingsEditorTests`, `SettingsUnitConversionTests`, `MultipartCapabilitySelectionTests` and `TransferClientRetryTests`. This checkpoint includes actual process restart with unchanged persisted and applied revisions.
+Use the [file transfer verification guide](../testing/file-transfer-verification.md) to verify settings changes and revision persistence across a process restart.

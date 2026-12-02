@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 using System.Security.Cryptography;
@@ -12,11 +17,26 @@ namespace scp.filestorage.Services.Auth
     /// </summary>
     public sealed class AuthenticationSecretProtector : IAuthenticationSecretProtector
     {
+        /// <summary>
+        /// Persisted prefix identifying secrets protected by Windows DPAPI.
+        /// </summary>
         private const string WindowsPrefix = "win-dpapi-v1:";
+        /// <summary>
+        /// Persisted prefix identifying secrets protected by ASP.NET Core Data Protection.
+        /// </summary>
         private const string LinuxPrefix = "linux-dp-v1:";
 
+        /// <summary>
+        /// Purpose-scoped data protector used for persisted Data Protection payloads.
+        /// </summary>
         private readonly IDataProtector _linuxProtector;
 
+        /// <summary>
+        /// Initializes a new instance of the platform-specific authentication secret protector.
+        /// </summary>
+        /// <param name="dataProtectionProvider">Provider used to create the application data protector.</param>
+        /// <param name="options">Options specifying its isolation purpose.</param>
+        /// <exception cref="InvalidOperationException">The protection purpose is missing.</exception>
         public AuthenticationSecretProtector(
             IDataProtectionProvider dataProtectionProvider,
             IOptions<AuthenticationSecretProtectorOptions> options)
@@ -29,6 +49,7 @@ namespace scp.filestorage.Services.Auth
             _linuxProtector = dataProtectionProvider.CreateProtector(protectorOptions.Purpose);
         }
 
+        /// <inheritdoc />
         public string Protect(string value)
         {
             if (string.IsNullOrWhiteSpace(value))
@@ -43,6 +64,7 @@ namespace scp.filestorage.Services.Auth
             throw new PlatformNotSupportedException("Authentication secret protection is supported only on Windows and Linux.");
         }
 
+        /// <inheritdoc />
         public string Unprotect(string protectedValue)
         {
             if (string.IsNullOrWhiteSpace(protectedValue))
@@ -62,6 +84,11 @@ namespace scp.filestorage.Services.Auth
             throw new CryptographicException("Unknown authentication secret protection format.");
         }
 
+        /// <summary>
+        /// Protects UTF-8 secret bytes with Windows DPAPI under the current user and clears the temporary plaintext buffer.
+        /// </summary>
+        /// <param name="value">Plaintext secret to encrypt.</param>
+        /// <returns>Windows-format prefix followed by the Base64-protected payload.</returns>
         [SupportedOSPlatform("windows")]
         private static string ProtectWindows(string value)
         {
@@ -81,6 +108,11 @@ namespace scp.filestorage.Services.Auth
             }
         }
 
+        /// <summary>
+        /// Decrypts the Windows DPAPI payload under the current user and clears the temporary plaintext buffer.
+        /// </summary>
+        /// <param name="protectedValue">Stored value carrying a Windows DPAPI format prefix.</param>
+        /// <returns>Plaintext decoded from the decrypted UTF-8 bytes.</returns>
         [SupportedOSPlatform("windows")]
         private static string UnprotectWindows(string protectedValue)
         {
@@ -102,12 +134,22 @@ namespace scp.filestorage.Services.Auth
             }
         }
 
+        /// <summary>
+        /// Protects the plaintext through the purpose-scoped ASP.NET Core protector.
+        /// </summary>
+        /// <param name="value">Plaintext secret to encrypt.</param>
+        /// <returns>Data Protection format prefix and protected payload.</returns>
         private string ProtectLinux(string value)
         {
             var protectedText = _linuxProtector.Protect(value);
             return LinuxPrefix + protectedText;
         }
 
+        /// <summary>
+        /// Removes the format prefix and decrypts the payload with the configured data protector.
+        /// </summary>
+        /// <param name="protectedValue">Stored value carrying a Data Protection prefix.</param>
+        /// <returns>The decrypted plaintext secret.</returns>
         private string UnprotectLinux(string protectedValue)
         {
             var payload = protectedValue[LinuxPrefix.Length..];

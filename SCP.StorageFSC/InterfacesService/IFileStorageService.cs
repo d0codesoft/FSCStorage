@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using SCP.StorageFSC.Data.Dto;
 using SCP.StorageFSC.Data.Models;
 
@@ -10,6 +15,12 @@ namespace SCP.StorageFSC.InterfacesService
     {
         // HTTP response writes are controlled by the result executor. Other callers retain
         // explicitly controlled OpenReadAsync streaming.
+        /// <summary>
+        /// Opens a file to stream through the HTTP result executor, which controls response writes.
+        /// </summary>
+        /// <param name="fileGuid">Public identifier of the tenant file to open.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>File metadata and a readable content stream that the caller must dispose, or null when the file is missing.</returns>
         Task<FileContentResult?> OpenReadForHttpAsync(Guid fileGuid, CancellationToken cancellationToken = default) => OpenReadAsync(fileGuid, cancellationToken);
 
         /// <summary>

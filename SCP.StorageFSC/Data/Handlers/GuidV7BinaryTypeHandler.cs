@@ -1,10 +1,23 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Dapper;
 using System.Data;
 
 namespace scp.filestorage.Data.Handlers
 {
+    /// <summary>
+    /// Maps GUIDs to 16-byte big-endian SQLite BLOBs.
+    /// </summary>
     public sealed class GuidV7BinaryTypeHandler : SqlMapper.TypeHandler<Guid>
     {
+        /// <summary>
+        /// Binds a GUID as a binary parameter using its big-endian bytes.
+        /// </summary>
+        /// <param name="parameter">Database parameter that receives the converted value.</param>
+        /// <param name="value">GUID to store.</param>
         public override void SetValue(IDbDataParameter parameter, Guid value)
         {
             parameter.DbType = DbType.Binary;
@@ -12,6 +25,12 @@ namespace scp.filestorage.Data.Handlers
             parameter.Value = value.ToByteArray(bigEndian: true);
         }
 
+        /// <summary>
+        /// Reads a GUID from binary data, a provider GUID, or parseable legacy text.
+        /// </summary>
+        /// <param name="value">Provider GUID, 16-byte binary value, valid GUID text, or SQL NULL.</param>
+        /// <returns>The decoded GUID, or the empty GUID for a missing value.</returns>
+        /// <exception cref="DataException">The provider value cannot be interpreted as a GUID.</exception>
         public override Guid Parse(object value)
         {
             return value switch

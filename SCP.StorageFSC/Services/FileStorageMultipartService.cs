@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using scp.filestorage.Common;
 using scp.filestorage.Data.Dto;
 using scp.filestorage.Data.Models;
@@ -11,18 +16,60 @@ using SCP.StorageFSC.Data.Repositories;
 
 namespace scp.filestorage.Services
 {
+    /// <summary>
+    /// Coordinates authorization, part staging, and background completion of tenant uploads.
+    /// </summary>
     public sealed class FileStorageMultipartService : IFileStorageMultipartService
     {
+        /// <summary>
+        /// Service that verifies tenant membership and the required operation permissions.
+        /// </summary>
         private readonly ITenantAuthorizationService _authorizationService;
+        /// <summary>
+        /// Repository that persists upload state and session metadata.
+        /// </summary>
         private readonly IMultipartUploadSessionRepository _sessionRepository;
+        /// <summary>
+        /// Repository that persists staged part metadata.
+        /// </summary>
         private readonly IMultipartUploadPartRepository _partRepository;
+        /// <summary>
+        /// Queue used to schedule storage work outside the request.
+        /// </summary>
         private readonly IFileStorageBackgroundTaskQueue _backgroundTaskQueue;
+        /// <summary>
+        /// Limiter that controls concurrent transfers and throughput.
+        /// </summary>
         private readonly FileTransferLimiter _transferLimiter;
+        /// <summary>
+        /// Configured filesystem roots for staging and permanent storage.
+        /// </summary>
         private readonly ApplicationPaths _applicationPaths;
+        /// <summary>
+        /// Runtime settings that supply multipart limits.
+        /// </summary>
         private readonly SystemSettingsRuntimeOptions _runtimeOptions;
+        /// <summary>
+        /// Logger that records storage operations and failures.
+        /// </summary>
         private readonly ILogger<FileStorageMultipartService> _logger;
+        /// <summary>
+        /// Repository used to resolve committed storage object metadata.
+        /// </summary>
         private readonly IStoredFileRepository _storedFileRepository;
 
+        /// <summary>
+        /// Initializes a new instance of the multipart upload service.
+        /// </summary>
+        /// <param name="sessionRepository">Repository that persists upload state and session metadata.</param>
+        /// <param name="partRepository">Repository that persists staged part metadata.</param>
+        /// <param name="backgroundTaskQueue">Queue used to schedule storage work outside the request.</param>
+        /// <param name="transferLimiter">Limiter that controls concurrent transfers and throughput.</param>
+        /// <param name="runtimeOptions">Runtime settings that supply multipart limits.</param>
+        /// <param name="applicationPaths">Configured filesystem roots for staging and permanent storage.</param>
+        /// <param name="logger">Logger that records storage operations and failures.</param>
+        /// <param name="authorizationService">Service that verifies tenant membership and the required operation permissions.</param>
+        /// <param name="storedFileRepository">Repository used to resolve committed storage object metadata.</param>
         public FileStorageMultipartService(
             IMultipartUploadSessionRepository sessionRepository,
             IMultipartUploadPartRepository partRepository,
@@ -45,6 +92,7 @@ namespace scp.filestorage.Services
             _storedFileRepository = storedFileRepository;
         }
 
+        /// <inheritdoc />
         public async Task<InitMultipartUploadResultDto> InitAsync(
             InitMultipartUploadRequestDto request,
             CancellationToken cancellationToken = default)
@@ -137,6 +185,7 @@ namespace scp.filestorage.Services
             };
         }
 
+        /// <inheritdoc />
         public async Task<long> ValidatePartUploadAsync(Guid uploadId, int partNumber, CancellationToken cancellationToken = default)
         {
             _authorizationService.DemandPermission(TenantPermission.Write);
@@ -149,6 +198,7 @@ namespace scp.filestorage.Services
             return GetExpectedPartSize(session, partNumber);
         }
 
+        /// <inheritdoc />
         public async Task<UploadMultipartPartResultDto> UploadPartAsync(
             UploadMultipartPartRequestDto request,
             CancellationToken cancellationToken = default)
@@ -253,6 +303,7 @@ namespace scp.filestorage.Services
             }
         }
 
+        /// <inheritdoc />
         public async Task<MultipartUploadStatusDto?> GetStatusAsync(
             Guid uploadId,
             CancellationToken cancellationToken = default)
@@ -301,6 +352,7 @@ namespace scp.filestorage.Services
             };
         }
 
+        /// <inheritdoc />
         public async Task<CompleteMultipartUploadResultDto> CompleteAsync(
             CompleteMultipartUploadRequestDto request,
             CancellationToken cancellationToken = default)
@@ -347,6 +399,7 @@ namespace scp.filestorage.Services
             return await CreateCompleteResultAsync(session, MultipartUploadStatus.Completing, cancellationToken);
         }
 
+        /// <inheritdoc />
         public async Task<AbortMultipartUploadResultDto> AbortAsync(
             Guid uploadId,
             CancellationToken cancellationToken = default)
@@ -381,6 +434,11 @@ namespace scp.filestorage.Services
             };
         }
 
+        /// <summary>
+        /// Requires an active and unexpired session that still accepts parts.
+        /// </summary>
+        /// <param name="session">Persisted upload session and its declared part layout.</param>
+        /// <exception cref="InvalidOperationException">The session is expired or its state prevents accepting parts.</exception>
         private static void EnsureSessionCanAcceptParts(MultipartUploadSession session)
         {
             if (session.Status is not (MultipartUploadStatus.Created or MultipartUploadStatus.Uploading))
@@ -390,6 +448,11 @@ namespace scp.filestorage.Services
                 throw new InvalidOperationException("Upload session is expired.");
         }
 
+        /// <summary>
+        /// Requires an unexpired session whose state permits completion, including retryable storage failures.
+        /// </summary>
+        /// <param name="session">Persisted upload session and its declared part layout.</param>
+        /// <exception cref="InvalidOperationException">The session is expired, aborted, or failed permanently.</exception>
         private static void EnsureSessionCanComplete(MultipartUploadSession session)
         {
             if (session.Status is MultipartUploadStatus.Aborted or MultipartUploadStatus.Expired ||
@@ -400,6 +463,12 @@ namespace scp.filestorage.Services
                 throw new InvalidOperationException("Upload session is expired.");
         }
 
+        /// <summary>
+        /// Checks that all reserved part numbers have uploaded or verified entries with the expected byte counts.
+        /// </summary>
+        /// <param name="session">Persisted upload session and its declared part layout.</param>
+        /// <param name="parts">Persisted part metadata for this session.</param>
+        /// <exception cref="InvalidOperationException">The metadata has a missing or duplicate part, an unfinished part, or a size mismatch.</exception>
         private static void ValidatePartsBeforeComplete(
             MultipartUploadSession session,
             IReadOnlyList<MultipartUploadPart> parts)
@@ -434,6 +503,11 @@ namespace scp.filestorage.Services
             }
         }
 
+        /// <summary>
+        /// Attempts to delete the session staging directory and its files.
+        /// </summary>
+        /// <param name="session">Persisted upload session and its declared part layout.</param>
+        /// <param name="parts">Part metadata supplied by the caller. The cleanup uses the session directory.</param>
         private void CleanupTempParts(
             MultipartUploadSession session,
             IReadOnlyList<MultipartUploadPart> parts)
@@ -452,6 +526,12 @@ namespace scp.filestorage.Services
             }
         }
 
+        /// <summary>
+        /// Calculates the exact expected byte count for one valid part number.
+        /// </summary>
+        /// <param name="session">Persisted upload session and its declared part layout.</param>
+        /// <param name="partNumber">One-based part number already validated against the session.</param>
+        /// <returns>The nominal part size or the remaining bytes for the final part.</returns>
         private static long GetExpectedPartSize(MultipartUploadSession session, int partNumber)
         {
             if (partNumber < session.TotalParts)
@@ -461,9 +541,22 @@ namespace scp.filestorage.Services
             return session.TotalFileSize - alreadyCovered;
         }
 
+        /// <summary>
+        /// Builds a staging path partitioned by tenant and upload.
+        /// </summary>
+        /// <param name="tenantId">Internal identifier of the tenant that owns the upload.</param>
+        /// <param name="uploadId">Client-facing identifier of the upload session.</param>
+        /// <returns>The session staging path using compact GUID components.</returns>
         private string BuildTempStoragePrefix(Guid tenantId, Guid uploadId) =>
             Path.Combine(_applicationPaths.TempPath, tenantId.ToString("N"), uploadId.ToString("N"));
 
+        /// <summary>
+        /// Builds a completion response from the session and any finalized storage object.
+        /// </summary>
+        /// <param name="session">Persisted upload session and its declared part layout.</param>
+        /// <param name="status">Session state to report in the response.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The completion response with storage paths and file identifiers where available.</returns>
         private async Task<CompleteMultipartUploadResultDto> CreateCompleteResultAsync(
             MultipartUploadSession session,
             MultipartUploadStatus status,
@@ -488,6 +581,12 @@ namespace scp.filestorage.Services
             };
         }
 
+        /// <summary>
+        /// Resolves storage paths for the session's registered object.
+        /// </summary>
+        /// <param name="session">Persisted upload session and its declared part layout.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>The storage-relative and physical paths, or two empty strings if the session has no resolvable stored object.</returns>
         private async Task<(string RelativePath, string PhysicalPath)> GetStoredPathsAsync(MultipartUploadSession session, CancellationToken cancellationToken)
         {
             if (!session.StoredFileId.HasValue) return (string.Empty, string.Empty);
@@ -497,18 +596,44 @@ namespace scp.filestorage.Services
             return (relative, FileStoragePathBuilder.ResolveUnderRoot(GetFilesRootPath(), relative));
         }
 
+        /// <summary>
+        /// Reads the base directory configured for the application.
+        /// </summary>
+        /// <returns>The configured application root path.</returns>
         private string GetRootPath() => _applicationPaths.BasePath;
 
+        /// <summary>
+        /// Reads the configured staging root for session parts.
+        /// </summary>
+        /// <returns>The configured temporary storage root path.</returns>
         private string GetTempRootPath() => _applicationPaths.TempPath;
 
+        /// <summary>
+        /// Reads the root under which completed objects are stored.
+        /// </summary>
+        /// <returns>The configured persistent data root path.</returns>
         private string GetFilesRootPath() => _applicationPaths.DataPath;
 
+        /// <summary>
+        /// Resolves the tenant and upload path under the temporary storage root.
+        /// </summary>
+        /// <param name="session">Persisted upload session and its declared part layout.</param>
+        /// <returns>The confined physical path to the session's staging directory.</returns>
         private string GetUploadDirectory(MultipartUploadSession session) =>
             FileStoragePathBuilder.ResolveUnderRoot(GetTempRootPath(), Path.Combine(session.TenantId.ToString("N"), session.UploadId.ToString("N")));
 
+        /// <summary>
+        /// Resolves a staged part's storage key while enforcing the temporary root boundary.
+        /// </summary>
+        /// <param name="storageKey">Relative or rooted key recorded for the staged part.</param>
+        /// <returns>The path to the staged part under the temporary storage root.</returns>
         private string GetFullPathFromStorageKey(string storageKey) =>
             FileStoragePathBuilder.ResolveUnderRoot(GetTempRootPath(), storageKey, allowRooted: true);
 
+        /// <summary>
+        /// Attempts to delete a staged file during cleanup and suppresses filesystem failures.
+        /// </summary>
+        /// <param name="path">Path of the temporary file to remove if present.</param>
         private static void TryDelete(string path)
         {
             try

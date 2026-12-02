@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -10,8 +15,14 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises request-body accounting, upload binding, and response behavior at HTTP transfer boundaries.
+/// </summary>
 public sealed class HttpTransferBoundaryTests
 {
+    /// <summary>
+    /// Verifies that a transfer failure aborts the connection after response headers go out.
+    /// </summary>
     [Fact]
     public async Task FailureAfterResponseStarted_AbortsConnection()
     {
@@ -24,17 +35,38 @@ public sealed class HttpTransferBoundaryTests
         Assert.True(lifetime.Aborted);
     }
 
+    /// <summary>
+    /// Reports that the response has started so a failure must use the abort path.
+    /// </summary>
     private sealed class StartedResponseFeature : HttpResponseFeature
     {
+        /// <summary>
+        /// Gets a value indicating that response headers have already been sent.
+        /// </summary>
         public override bool HasStarted => true;
     }
+    /// <summary>
+    /// Captures requests to abort an HTTP exchange.
+    /// </summary>
     private sealed class LifetimeFeature : IHttpRequestLifetimeFeature
     {
+        /// <summary>
+        /// Gets or sets the cancellation token exposed to the simulated request.
+        /// </summary>
         public CancellationToken RequestAborted { get; set; }
+        /// <summary>
+        /// Gets whether the transfer handler aborted the simulated request.
+        /// </summary>
         public bool Aborted { get; private set; }
+        /// <summary>
+        /// Records that the caller aborted the request.
+        /// </summary>
         public void Abort() => Aborted = true;
     }
 
+    /// <summary>
+    /// Verifies that a known request length charges only the remaining bytes of the last block and none for end of stream.
+    /// </summary>
     [Fact]
     public async Task RequestBody_KnownLengthDoesNotOverchargeFinalBlockOrEof()
     {
@@ -46,6 +78,9 @@ public sealed class HttpTransferBoundaryTests
         Assert.Equal(17, limiter.GetSnapshot().Upload.GrantedBytes);
     }
 
+    /// <summary>
+    /// Verifies that reading an exhausted request stream again consumes no additional bandwidth reservation.
+    /// </summary>
     [Fact]
     public async Task RequestBody_RepeatedEofDoesNotObtainAnotherGrant()
     {
@@ -60,6 +95,9 @@ public sealed class HttpTransferBoundaryTests
         Assert.Equal(granted, limiter.GetSnapshot().Upload.GrantedBytes);
     }
 
+    /// <summary>
+    /// Verifies that upload actions bypass form value providers so the request can be streamed.
+    /// </summary>
     [Fact]
     public void UploadActions_DoNotBindOrBufferForms()
     {
@@ -76,6 +114,11 @@ public sealed class HttpTransferBoundaryTests
         }
     }
 
+    /// <summary>
+    /// Verifies that transfer capacity rejection returns HTTP 429 and leaves the Retry-After header absent.
+    /// </summary>
+    /// <param name="direction">Capacity direction encoded in the rejection.</param>
+    /// <param name="code">Expected API error code for that direction.</param>
     [Theory]
     [InlineData(TransferDirection.Upload, "UploadConcurrencyLimitExceeded")]
     [InlineData(TransferDirection.Download, "DownloadConcurrencyLimitExceeded")]

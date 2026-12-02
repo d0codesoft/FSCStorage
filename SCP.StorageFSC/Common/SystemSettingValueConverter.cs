@@ -1,9 +1,19 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using System.Globalization;
 
 namespace scp.filestorage.Common
 {
+    /// <summary>Converts typed settings to and from culture-invariant metadata values.</summary>
     public static class SystemSettingValueConverter
     {
+        /// <summary>Parses a setting into its requested type using invariant formats where applicable.</summary>
+        /// <param name="value">Persisted text representing the configured value.</param>
+        /// <param name="targetType">Runtime type into which the setting text should be parsed.</param>
+        /// <returns>Setting value converted to the requested runtime type.</returns>
         public static object? ConvertTo(string value, Type targetType)
         {
             var nullableType = Nullable.GetUnderlyingType(targetType);
@@ -48,6 +58,10 @@ namespace scp.filestorage.Common
             return System.Convert.ChangeType(value, realType, CultureInfo.InvariantCulture);
         }
 
+        /// <summary>Formats a setting value for persistence, using round-trip UTC text for date values.</summary>
+        /// <param name="value">Typed setting value to serialize, or null to preserve absence.</param>
+        /// <typeparam name="T">Compile-time type of the setting value to serialize.</typeparam>
+        /// <returns>Invariant representation for persistence, or null when the supplied value is null.</returns>
         public static string? ConvertFrom<T>(T? value)
         {
             if (value is null)
@@ -67,6 +81,9 @@ namespace scp.filestorage.Common
             };
         }
 
+        /// <summary>Maps the setting type to the type label used in persisted metadata.</summary>
+        /// <param name="type">Runtime type whose storage label is required.</param>
+        /// <returns>Persisted type label for the non-nullable form of the type.</returns>
         public static string GetValueTypeName(Type type)
         {
             var realType = Nullable.GetUnderlyingType(type) ?? type;

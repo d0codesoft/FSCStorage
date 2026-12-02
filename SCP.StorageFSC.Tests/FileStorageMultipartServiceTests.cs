@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Http;
@@ -22,25 +27,61 @@ using SCP.StorageFSC.Data.Dto;
 
 namespace SCP.StorageFSC.Tests;
 
+/// <summary>
+/// Exercises multipart session transitions, commit and retry behavior, limits, tenant access, and cleanup using test repositories and temporary files.
+/// </summary>
 public sealed class FileStorageMultipartServiceTests : IDisposable
 {
+    /// <summary>
+    /// Unique temporary directory containing files created by this test fixture.
+    /// </summary>
     private readonly string _rootPath = Path.Combine(Path.GetTempPath(), "scp-multipart-tests", Guid.NewGuid().ToString("N"));
+    /// <summary>
+    /// Test repository that holds the multipart sessions and their statuses.
+    /// </summary>
     private readonly InMemoryMultipartUploadSessionRepository _sessions = new();
+    /// <summary>
+    /// Test repository that holds uploaded part metadata.
+    /// </summary>
     private readonly InMemoryMultipartUploadPartRepository _parts = new();
+    /// <summary>
+    /// Fixture repository containing the metadata for stored physical objects.
+    /// </summary>
     private readonly InMemoryStoredFileRepository _storedFiles = new();
+    /// <summary>
+    /// Captures background work scheduled by the multipart service.
+    /// </summary>
     private readonly TestFileStorageBackgroundTaskQueue _queue = new();
+    /// <summary>
+    /// Internal ID of the default tenant for multipart service calls.
+    /// </summary>
     private readonly Guid _tenantId = Guid.NewGuid();
 
+    /// <summary>
+    /// Fixture identity source used to change the tenant under test.
+    /// </summary>
     private readonly TestCurrentTenantAccessor _currentTenant = new();
+    /// <summary>
+    /// Transfer limiters retained so teardown can release their timers and leases.
+    /// </summary>
     private readonly List<FileTransferLimiter> _limiters = [];
+    /// <summary>
+    /// Optional error to inject into the next multipart commit.
+    /// </summary>
     private Exception? _nextMultipartCommitFailure;
 
+    /// <summary>
+    /// Creates the temporary paths and fixture services used for each multipart test.
+    /// </summary>
     public FileStorageMultipartServiceTests()
     {
         _currentTenant.Current.TenantId = _tenantId;
         Directory.CreateDirectory(_rootPath);
     }
 
+    /// <summary>
+    /// Verifies that multipart initialization persists a session with the part count calculated from the configured size.
+    /// </summary>
     [Fact]
     public async Task InitAsync_CreatesSessionWithExpectedPartCount()
     {
@@ -69,6 +110,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.True(Directory.Exists(Path.Combine(_rootPath, session.TempStoragePrefix)));
     }
 
+    /// <summary>
+    /// Verifies that accepting a part stores its content and advances the session to uploading.
+    /// </summary>
     [Fact]
     public async Task UploadPartAsync_WritesPartAndMovesSessionToUploading()
     {
@@ -98,6 +142,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Equal(MultipartUploadStatus.Uploading, Assert.Single(_sessions.Items).Status);
     }
 
+    /// <summary>
+    /// Verifies that accepting a trusted staged part moves its content without rereading the original staged stream.
+    /// </summary>
     [Fact]
     public async Task UploadPartAsync_TrustedHttpArtifact_MovesWithoutReadingStagedInputAgain()
     {
@@ -123,6 +170,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Equal(0, Assert.Single(_limiters).GetSnapshot().Upload.Admitted);
     }
 
+    /// <summary>
+    /// Verifies that completing a session with every part present enqueues a background merge.
+    /// </summary>
     [Fact]
     public async Task CompleteAsync_WhenAllPartsUploaded_QueuesBackgroundMerge()
     {
@@ -152,6 +202,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Equal(MultipartUploadStatus.Completing, session.Status);
     }
 
+    /// <summary>
+    /// Verifies that the background merge publishes the assembled file and removes the temporary parts.
+    /// </summary>
     [Fact]
     public async Task MultipartBackgroundProcessor_MergesFileAndCleansTempParts()
     {
@@ -185,6 +238,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_rootPath, session.TempStoragePrefix)));
     }
 
+    /// <summary>
+    /// Verifies that aborting a session removes its staged parts and records its aborted status.
+    /// </summary>
     [Fact]
     public async Task AbortAsync_RemovesUploadedPartsAndMarksSessionAborted()
     {
@@ -204,6 +260,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_rootPath, session.TempStoragePrefix)));
     }
 
+    /// <summary>
+    /// Verifies that a multipart operation cannot access another tenant's session.
+    /// </summary>
+    /// <param name="operation">Multipart operation to invoke under the other tenant's context.</param>
     [Theory]
     [InlineData("init")]
     [InlineData("part")]
@@ -232,6 +292,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Empty(_parts.Items);
     }
 
+    /// <summary>
+    /// Verifies that a replacement submitted during completion is rejected and retains the current part.
+    /// </summary>
     [Fact]
     public async Task UploadPartAsync_RejectsCompletingSessionWithoutChangingPart()
     {
@@ -245,6 +308,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Equal("he", await File.ReadAllTextAsync(Assert.Single(_parts.Items).StorageKey, ct));
     }
 
+    /// <summary>
+    /// Verifies that failure to replace a part leaves the original staged content available.
+    /// </summary>
     [Fact]
     public async Task UploadPartAsync_FailedReplacementPreservesPreviousPart()
     {
@@ -262,6 +328,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Single(Directory.GetFiles(Assert.Single(_sessions.Items).TempStoragePrefix));
     }
 
+    /// <summary>
+    /// Verifies that the upload stops reading after detecting content beyond the declared part size.
+    /// </summary>
     [Fact]
     public async Task UploadPartAsync_StopsReadingAsSoonAsDeclaredSizeIsExceeded()
     {
@@ -279,6 +348,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Empty(Directory.GetFiles(Assert.Single(_sessions.Items).TempStoragePrefix));
     }
 
+    /// <summary>
+    /// Verifies that the merge checks content integrity before publishing a file.
+    /// </summary>
+    /// <param name="tamperPart">Whether to tamper with the staged part before merging.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -304,6 +377,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Empty(Directory.GetFiles(Path.Combine(_rootPath, "temp"), "*.merged", SearchOption.AllDirectories));
     }
 
+    /// <summary>
+    /// Verifies that a modified part length prevents publication and propagates the merge error.
+    /// </summary>
     [Fact]
     public async Task MultipartBackgroundProcessor_RejectsPartLengthTamperingAndRethrows()
     {
@@ -324,6 +400,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Empty(Directory.GetFiles(Path.Combine(_rootPath, "temp"), "*.stage", SearchOption.AllDirectories));
     }
 
+    /// <summary>
+    /// Verifies that a merge interrupted by a commit failure can retry from staged files without counting another network transfer.
+    /// </summary>
+    /// <param name="permissionFailure">Whether to simulate a permissions failure in the commit path.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -360,6 +440,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Equal(before.Download, Assert.Single(_limiters).GetSnapshot().Download);
     }
 
+    /// <summary>
+    /// Verifies that a tenant policy rejection receives a nonretryable result distinct from temporary filesystem failures.
+    /// </summary>
     [Fact]
     public async Task MultipartBackgroundProcessor_TenantBusinessDenialIsNotRetryableFilesystemFailure()
     {
@@ -378,6 +461,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.CompleteAsync(new() { UploadId = init.UploadId }, ct));
     }
 
+    /// <summary>
+    /// Verifies that querying another tenant's session yields a forbidden response.
+    /// </summary>
     [Fact]
     public async Task GetStatus_ForAnotherTenantReturnsForbidden()
     {
@@ -395,6 +481,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Equal(StatusCodes.Status403Forbidden, result.StatusCode);
     }
 
+    /// <summary>
+    /// Verifies that an oversized part request is rejected before MVC binds the upload body.
+    /// </summary>
+    /// <param name="actionName">Part action whose request limit is exercised.</param>
     [Theory]
     [InlineData(nameof(MultipartController.UploadPartByRoute))]
     [InlineData(nameof(MultipartController.UploadPart))]
@@ -423,6 +513,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Equal(StatusCodes.Status413PayloadTooLarge, Assert.IsType<StatusCodeResult>(context.Result).StatusCode);
     }
 
+    /// <summary>
+    /// Verifies that session completion waits until an active replacement finishes before it schedules a merge.
+    /// </summary>
     [Fact]
     public async Task CompleteAsync_WaitsForInFlightPartReplacement()
     {
@@ -455,6 +548,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Single(_queue.Items);
     }
 
+    /// <summary>
+    /// Verifies that aborting a session protects files outside its multipart directory even when a stored part points there.
+    /// </summary>
     [Fact]
     public async Task AbortAsync_DoesNotDeletePathsOutsideUploadDirectory()
     {
@@ -474,6 +570,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Equal("keep", await File.ReadAllTextAsync(sentinelPath, ct));
     }
 
+    /// <summary>
+    /// Verifies that multipart operations require the API token permission needed for the selected action.
+    /// </summary>
+    /// <param name="operation">Multipart operation whose permission check is exercised.</param>
     [Theory]
     [InlineData("init")]
     [InlineData("part")]
@@ -500,6 +600,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         });
     }
 
+    /// <summary>
+    /// Verifies that invalid initialization data is rejected before a session is stored.
+    /// </summary>
+    /// <param name="scenario">Initialization metadata case to arrange before invoking the service.</param>
     [Theory]
     [InlineData("too-many-parts")]
     [InlineData("overflow")]
@@ -529,6 +633,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Empty(_sessions.Items);
     }
 
+    /// <summary>
+    /// Verifies that multipart responses omit filesystem paths from client-visible JSON.
+    /// </summary>
     [Fact]
     public void MultipartResponses_DoNotSerializePhysicalStoragePaths()
     {
@@ -545,6 +652,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.DoesNotContain("private-key", part);
     }
 
+    /// <summary>
+    /// Verifies that expiry marks the pending session and removes only the files belonging to that session.
+    /// </summary>
+    /// <param name="legacySession">Whether the session uses the legacy staging layout.</param>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -589,6 +700,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Equal("keep", await File.ReadAllTextAsync(sentinel, ct));
     }
 
+    /// <summary>
+    /// Verifies that cleanup retains a terminal session so files that could not be removed can be retried.
+    /// </summary>
     [Fact]
     public async Task Cleanup_PreservesTerminalSessionWhenTemporaryFilesCannotBeDeleted()
     {
@@ -623,6 +737,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Single(_parts.Items);
     }
 
+    /// <summary>
+    /// Verifies that a session expiring while queued is prevented from publishing assembled content.
+    /// </summary>
     [Fact]
     public async Task MultipartBackgroundProcessor_DoesNotPublishSessionThatExpiredWhileQueued()
     {
@@ -644,6 +761,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Empty(_parts.Items);
     }
 
+    /// <summary>
+    /// Verifies that a read-only token is rejected before the endpoint buffers the multipart request.
+    /// </summary>
+    /// <param name="actionName">Part action whose early authorization check is exercised.</param>
     [Theory]
     [InlineData(nameof(MultipartController.UploadPartByRoute))]
     [InlineData(nameof(MultipartController.UploadPart))]
@@ -670,6 +791,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(context.Result).StatusCode);
     }
 
+    /// <summary>
+    /// Verifies that a read-only token is rejected before the single-upload request body is buffered.
+    /// </summary>
     [Fact]
     public async Task NormalUpload_RejectsReadOnlyTokenBeforeBufferingRequest()
     {
@@ -694,6 +818,9 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(context.Result).StatusCode);
     }
 
+    /// <summary>
+    /// Releases the fixture's transfer resources and removes its temporary files.
+    /// </summary>
     public void Dispose()
     {
         foreach (var limiter in _limiters) limiter.DisposeAsync().AsTask().GetAwaiter().GetResult();
@@ -701,6 +828,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             Directory.Delete(_rootPath, recursive: true);
     }
 
+    /// <summary>
+    /// Constructs the multipart service with fixture paths, repositories, and transfer settings.
+    /// </summary>
+    /// <returns>Service ready to accept requests under the fixture tenant.</returns>
     private FileStorageMultipartService CreateService()
     {
         var runtimeOptions = new SystemSettingsRuntimeOptions();
@@ -724,6 +855,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             _storedFiles);
     }
 
+    /// <summary>
+    /// Creates a limiter with fixture bandwidth and concurrency and retains it for teardown.
+    /// </summary>
+    /// <returns>Limiter to use for the test service.</returns>
     private FileTransferLimiter CreateTransferLimiter()
     {
         var limiter = new FileTransferLimiter(
@@ -735,6 +870,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         return limiter;
     }
 
+    /// <summary>
+    /// Constructs the background merge processor with fixture repositories and a fault-injectable commit path.
+    /// </summary>
+    /// <returns>Processor ready to handle queued multipart work.</returns>
     private MultipartUploadBackgroundTaskProcessor CreateProcessor()
     {
         return new MultipartUploadBackgroundTaskProcessor(
@@ -750,6 +889,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             NullLogger<MultipartUploadBackgroundTaskProcessor>.Instance);
     }
 
+    /// <summary>
+    /// Builds the fixture locations for staging and storage content.
+    /// </summary>
+    /// <returns>Application paths rooted inside this test's temporary directory.</returns>
     private ApplicationPaths CreateApplicationPaths()
     {
         return new ApplicationPaths
@@ -761,6 +904,13 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         };
     }
 
+    /// <summary>
+    /// Initializes the common five-byte fixture upload under the default tenant.
+    /// </summary>
+    /// <param name="sut">Multipart service under test.</param>
+    /// <param name="expectedChecksum">Expected checksum to validate when supplied.</param>
+    /// <param name="cancellationToken">Token forwarded to the initialization call.</param>
+    /// <returns>Initialization result identifying the new upload session.</returns>
     private Task<InitMultipartUploadResultDto> InitAsync(
         FileStorageMultipartService sut,
         string? expectedChecksum = null,
@@ -777,6 +927,15 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// Submits the UTF-8 contents of one fixture part to an active upload.
+    /// </summary>
+    /// <param name="sut">Multipart service under test.</param>
+    /// <param name="uploadId">Upload session receiving the part.</param>
+    /// <param name="partNumber">Part ordinal used in the request.</param>
+    /// <param name="content">Text encoded as the part body.</param>
+    /// <param name="cancellationToken">Token forwarded to the upload.</param>
+    /// <returns>Result produced when accepting the part.</returns>
     private static Task<UploadMultipartPartResultDto> UploadPartAsync(
         FileStorageMultipartService sut,
         Guid uploadId,
@@ -795,16 +954,47 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// Computes the fingerprint used to verify assembled multipart bytes.
+    /// </summary>
+    /// <param name="bytes">Input bytes to hash.</param>
+    /// <returns>Uppercase hexadecimal SHA-256 digest.</returns>
     private static string Sha256(byte[] bytes)
     {
         return Convert.ToHexString(SHA256.HashData(bytes));
     }
 
+    /// <summary>
+    /// Signals when the cleanup worker logs completion so a test can wait for the background pass.
+    /// </summary>
     private sealed class CleanupCompletionLogger : Microsoft.Extensions.Logging.ILogger<FileStorageCleanupBackgroundService>
     {
+        /// <summary>
+        /// Gets the signal set when the cleanup worker logs completion.
+        /// </summary>
         public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>
+        /// Accepts scope creation without retaining a logging scope.
+        /// </summary>
+        /// <typeparam name="TState">Type of the scope state supplied by the caller.</typeparam>
+        /// <param name="state">Scope state supplied by the logging caller.</param>
+        /// <returns>Null because this test logger does not track scope state.</returns>
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        /// <summary>
+        /// Enables every level so the test logger can observe events regardless of severity.
+        /// </summary>
+        /// <param name="logLevel">Severity of the log event.</param>
+        /// <returns>True for every log level.</returns>
         public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        /// <summary>
+        /// Signals cleanup completion when the worker emits an informational log event.
+        /// </summary>
+        /// <typeparam name="TState">Type of the log state supplied by the worker.</typeparam>
+        /// <param name="logLevel">Severity of the log event.</param>
+        /// <param name="eventId">Event ID supplied with the message.</param>
+        /// <param name="state">Event state supplied by the worker and unused by this logger.</param>
+        /// <param name="exception">Optional exception associated with the log message.</param>
+        /// <param name="formatter">Formatter supplied by the worker and unused by the completion signal.</param>
         public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
             TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
@@ -813,25 +1003,121 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Stands in for the background-task repository when the cleanup worker is started in multipart tests.
+    /// </summary>
     private sealed class CleanupBackgroundTaskRepository : SCP.StorageFSC.Data.Repositories.IBackgroundTaskRepository
     {
+        /// <summary>
+        /// Accepts cleanup of completed task rows without deleting records.
+        /// </summary>
+        /// <param name="cutoffUtc">UTC threshold for selecting older records.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>Zero because the fake does not retain completed tasks.</returns>
         public Task<int> DeleteCompletedOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="task">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<Guid> InsertIfNotExistsAsync(SCP.StorageFSC.Data.Models.BackgroundTask task, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="taskId">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<SCP.StorageFSC.Data.Models.BackgroundTask?> GetByTaskIdAsync(Guid taskId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<IReadOnlyList<SCP.StorageFSC.Data.Models.BackgroundTask>> GetActiveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="limit">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<IReadOnlyList<SCP.StorageFSC.Data.Models.BackgroundTask>> GetCompletedAsync(int limit = 100, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="taskId">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="startedAtUtc">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<bool> MarkRunningAsync(Guid taskId, DateTime startedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="taskId">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="completedAtUtc">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="resultSummary">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<bool> MarkCompletedAsync(Guid taskId, DateTime completedAtUtc, string? resultSummary = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="taskId">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="failedAtUtc">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="errorMessage">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<bool> MarkFailedAsync(Guid taskId, DateTime failedAtUtc, string errorMessage, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="taskId">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="canceledAtUtc">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="resultSummary">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<bool> MarkCanceledAsync(Guid taskId, DateTime canceledAtUtc, string? resultSummary = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="type">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="tenantId">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="valueId">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<bool> ExistsActiveAsync(short type, Guid? tenantId, Guid? valueId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
+    /// <summary>
+    /// Holds a staged read so one multipart operation can pause while another begins.
+    /// </summary>
+    /// <param name="bytes">Contents returned by the underlying memory stream after the pause.</param>
     private sealed class PausedReadStream(byte[] bytes) : MemoryStream(bytes)
     {
+        /// <summary>
+        /// Gets the signal set when a read reaches its pause point.
+        /// </summary>
         public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>
+        /// Gets the signal the test sets to unblock the paused read.
+        /// </summary>
         public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        /// <summary>
+        /// Signals that the read began and waits for the test to release it before consuming bytes.
+        /// </summary>
+        /// <param name="buffer">Destination buffer for the bytes read.</param>
+        /// <param name="cancellationToken">Token checked before or during the read.</param>
+        /// <returns>Number of bytes written to the buffer, or zero at end of stream.</returns>
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             ReadStarted.TrySetResult();
@@ -840,39 +1126,91 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Lets the tests set the current tenant directly to exercise access checks under different identities.
+    /// </summary>
     private sealed class TestCurrentTenantAccessor : ICurrentTenantAccessor
     {
+        /// <summary>
+        /// Gets the identity exposed by the fixture's tenant accessor.
+        /// </summary>
         public CurrentTenantContext Current { get; } = new() { CanRead = true, CanWrite = true, CanDelete = true };
+        /// <summary>
+        /// Reads the tenant context installed by the fixture.
+        /// </summary>
+        /// <returns>The selected test tenant context.</returns>
         public CurrentTenantContext GetRequired() => Current;
     }
 
+    /// <summary>
+    /// Tracks multipart session rows in memory for tests of session state and expiration.
+    /// </summary>
     private sealed class InMemoryMultipartUploadSessionRepository : IMultipartUploadSessionRepository
     {
+        /// <summary>
+        /// Fixture collection of multipart session records.
+        /// </summary>
         private readonly List<MultipartUploadSession> _items = [];
+        /// <summary>
+        /// Gets the completion signal for the fixture cleanup operation.
+        /// </summary>
         public TaskCompletionSource CleanupFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>
+        /// Gets the fixture's current multipart session records for test assertions.
+        /// </summary>
         public IReadOnlyList<MultipartUploadSession> Items => _items;
 
+        /// <summary>
+        /// Appends a multipart session to the in-memory fixture.
+        /// </summary>
+        /// <param name="session">Multipart upload session record.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The internal ID of the supplied record.</returns>
         public Task<Guid> InsertAsync(MultipartUploadSession session, CancellationToken cancellationToken = default)
         {
             _items.Add(session);
             return Task.FromResult(session.Id);
         }
 
+        /// <summary>
+        /// Looks up a fixture multipart session by internal ID.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The first matching record, or null if none matches.</returns>
         public Task<MultipartUploadSession?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.FirstOrDefault(session => session.Id == id));
         }
 
+        /// <summary>
+        /// Looks up a fixture multipart session by public upload ID.
+        /// </summary>
+        /// <param name="uploadId">Public ID of the multipart session.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The first matching record, or null if none matches.</returns>
         public Task<MultipartUploadSession?> GetByUploadIdAsync(Guid uploadId, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.FirstOrDefault(session => session.UploadId == uploadId));
         }
 
+        /// <summary>
+        /// Lists the multipart session records for the selected tenant.
+        /// </summary>
+        /// <param name="tenantId">Internal tenant ID to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>A new list of matching records, or an empty list if none match.</returns>
         public Task<IReadOnlyList<MultipartUploadSession>> GetByTenantIdAsync(Guid tenantId, CancellationToken cancellationToken = default)
         {
             return Task.FromResult<IReadOnlyList<MultipartUploadSession>>(_items.Where(session => session.TenantId == tenantId).ToList());
         }
 
+        /// <summary>
+        /// Lists expired fixture sessions still waiting for upload, using a 24-hour expiry when no timestamp was set.
+        /// </summary>
+        /// <param name="utcNow">UTC time used to determine expiration.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>New list of sessions in the created or uploading state that meet the expiry test.</returns>
         public Task<IReadOnlyList<MultipartUploadSession>> GetExpiredPendingAsync(DateTime utcNow, CancellationToken cancellationToken = default)
         {
             return Task.FromResult<IReadOnlyList<MultipartUploadSession>>(
@@ -881,6 +1219,12 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
                     session.Status is MultipartUploadStatus.Created or MultipartUploadStatus.Uploading).ToList());
         }
 
+        /// <summary>
+        /// Lists the multipart session records with the requested status.
+        /// </summary>
+        /// <param name="status">Lifecycle state to match or store.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>A new list of matching records, or an empty list if none match.</returns>
         public Task<IReadOnlyList<MultipartUploadSession>> GetByStatusAsync(
             MultipartUploadStatus status,
             CancellationToken cancellationToken = default)
@@ -889,11 +1233,29 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
                 _items.Where(session => session.Status == status).ToList());
         }
 
+        /// <summary>
+        /// Checks for an existing multipart session ID without replacing the fixture row.
+        /// </summary>
+        /// <param name="session">Multipart upload session record.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if the record's ID exists, otherwise false.</returns>
         public Task<bool> UpdateAsync(MultipartUploadSession session, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.Any(item => item.Id == session.Id));
         }
 
+        /// <summary>
+        /// Applies status and terminal metadata to a session in the fixture.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="status">Lifecycle state to match or store.</param>
+        /// <param name="errorCode">Optional error code to store on the session.</param>
+        /// <param name="errorMessage">Optional error detail to store on the record.</param>
+        /// <param name="failedAtUtc">UTC time of failure when supplied.</param>
+        /// <param name="completedAtUtc">UTC completion time when supplied.</param>
+        /// <param name="storedFileId">Stored file ID written to the session, or null to clear it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if the session exists and was updated, otherwise false.</returns>
         public Task<bool> UpdateStatusAsync(
             Guid id,
             MultipartUploadStatus status,
@@ -918,6 +1280,13 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             return Task.FromResult(true);
         }
 
+        /// <summary>
+        /// Refreshes the fixture session's update time using the model clock.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="updatedUtc">Requested timestamp, ignored in favor of the model's update clock.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if a session with the specified ID exists, otherwise false.</returns>
         public Task<bool> TouchUpdatedAsync(Guid id, DateTime updatedUtc, CancellationToken cancellationToken = default)
         {
             var session = _items.FirstOrDefault(item => item.Id == id);
@@ -928,11 +1297,23 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             return Task.FromResult(true);
         }
 
+        /// <summary>
+        /// Removes matching multipart session records from the fixture.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if at least one row was removed, otherwise false.</returns>
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.RemoveAll(session => session.Id == id) > 0);
         }
 
+        /// <summary>
+        /// Removes terminal fixture sessions older than the threshold and then signals that cleanup finished.
+        /// </summary>
+        /// <param name="cutoffUtc">UTC threshold for selecting older records.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>Number of sessions removed.</returns>
         public Task<int> DeleteTerminalOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default)
         {
             var removed = _items.RemoveAll(session =>
@@ -947,11 +1328,25 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Captures requests to process file storage work without running a hosted background worker.
+    /// </summary>
     private sealed class TestFileStorageBackgroundTaskQueue : IFileStorageBackgroundTaskQueue
     {
+        /// <summary>
+        /// Fixture collection of queued storage work.
+        /// </summary>
         private readonly List<FileStorageBackgroundTask> _items = [];
+        /// <summary>
+        /// Gets the fixture's current queued storage work for test assertions.
+        /// </summary>
         public IReadOnlyList<FileStorageBackgroundTask> Items => _items;
 
+        /// <summary>
+        /// Appends work to the fixture's list of scheduled tasks.
+        /// </summary>
+        /// <param name="task">Task requested by the caller.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
         public ValueTask QueueAsync(
             FileStorageBackgroundTask task,
             CancellationToken cancellationToken = default)
@@ -960,11 +1355,25 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>
+        /// Reads the first captured work item without removing it.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The first captured task.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">When no task has been captured.</exception>
         public ValueTask<FileStorageBackgroundTask> DequeueAsync(CancellationToken cancellationToken)
         {
             return ValueTask.FromResult(_items[0]);
         }
 
+        /// <summary>
+        /// Checks captured work for the selected task type and tenant, optionally matching a work item ID.
+        /// </summary>
+        /// <param name="type">Background task type to search for.</param>
+        /// <param name="tenantId">Internal tenant ID to match.</param>
+        /// <param name="valueId">Optional work item ID used to narrow the match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if a captured task matches the filters, otherwise false.</returns>
         public ValueTask<bool> ExistTaskAsync(
             FileStorageBackgroundTaskType type,
             Guid? tenantId,
@@ -979,38 +1388,83 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Keeps stored-file metadata in memory for tests of content lookup, references, and cleanup.
+    /// </summary>
     private sealed class InMemoryStoredFileRepository : SCP.StorageFSC.Data.Repositories.IStoredFileRepository
     {
+        /// <summary>
+        /// Fixture collection of physical object metadata.
+        /// </summary>
         private readonly List<SCP.StorageFSC.Data.Models.StoredFile> _items = [];
+        /// <summary>
+        /// Gets the fixture's current physical object metadata for test assertions.
+        /// </summary>
         public IReadOnlyList<SCP.StorageFSC.Data.Models.StoredFile> Items => _items;
 
+        /// <summary>
+        /// Appends a stored file to the in-memory fixture.
+        /// </summary>
+        /// <param name="file">Stored physical file metadata.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The internal ID of the supplied record.</returns>
         public Task<Guid> InsertAsync(SCP.StorageFSC.Data.Models.StoredFile file, CancellationToken cancellationToken = default)
         {
             _items.Add(file);
             return Task.FromResult(file.Id);
         }
 
+        /// <summary>
+        /// Looks up a fixture stored file by internal ID.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The first matching record, or null if none matches.</returns>
         public Task<SCP.StorageFSC.Data.Models.StoredFile?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.FirstOrDefault(file => file.Id == id));
         }
 
+        /// <summary>
+        /// Looks up a fixture stored file by SHA-256 fingerprint.
+        /// </summary>
+        /// <param name="sha256">SHA-256 fingerprint to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The first matching record, or null if none matches.</returns>
         public Task<SCP.StorageFSC.Data.Models.StoredFile?> GetBySha256Async(string sha256, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.FirstOrDefault(file => file.Sha256 == sha256 && !file.IsDeleted));
         }
 
+        /// <summary>
+        /// Looks up a fixture stored file by SHA-256 and CRC-32 fingerprints.
+        /// </summary>
+        /// <param name="sha256">SHA-256 fingerprint to match.</param>
+        /// <param name="crc32">CRC-32 fingerprint to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The first matching record, or null if none matches.</returns>
         public Task<SCP.StorageFSC.Data.Models.StoredFile?> GetByHashesAsync(string sha256, string crc32, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.FirstOrDefault(file => file.Sha256 == sha256 && file.Crc32 == crc32 && !file.IsDeleted));
         }
 
+        /// <summary>
+        /// Lists the stored file records that remain active.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>A new list of matching records, or an empty list if none match.</returns>
         public Task<IReadOnlyList<SCP.StorageFSC.Data.Models.StoredFile>> GetActiveAsync(CancellationToken cancellationToken = default)
         {
             return Task.FromResult<IReadOnlyList<SCP.StorageFSC.Data.Models.StoredFile>>(
                 _items.Where(file => !file.IsDeleted).ToList());
         }
 
+        /// <summary>
+        /// Adds one reference to the matching fixture object.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if the stored object exists and its count was incremented, otherwise false.</returns>
         public Task<bool> IncrementReferenceCountAsync(Guid id, CancellationToken cancellationToken = default)
         {
             var file = _items.FirstOrDefault(item => item.Id == id);
@@ -1021,11 +1475,24 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             return Task.FromResult(true);
         }
 
+        /// <summary>
+        /// Decrements the matching fixture object's reference count by one.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if a matching object was updated, otherwise false.</returns>
         public Task<bool> DecrementReferenceCountAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return DecrementReferenceCountAsync(id, 1, cancellationToken);
         }
 
+        /// <summary>
+        /// Subtracts references from the matching fixture object, clamping the count at zero.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="amount">Number of references to subtract.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if a matching object was updated, otherwise false.</returns>
         public Task<bool> DecrementReferenceCountAsync(Guid id, int amount, CancellationToken cancellationToken = default)
         {
             var file = _items.FirstOrDefault(item => item.Id == id);
@@ -1036,12 +1503,24 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             return Task.FromResult(true);
         }
 
+        /// <summary>
+        /// Lists fixture files that still have metadata but no positive reference count.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>A new list of undeleted files with a reference count of zero or less.</returns>
         public Task<IReadOnlyList<SCP.StorageFSC.Data.Models.StoredFile>> GetOrphanFilesAsync(CancellationToken cancellationToken = default)
         {
             return Task.FromResult<IReadOnlyList<SCP.StorageFSC.Data.Models.StoredFile>>(
                 _items.Where(file => file.ReferenceCount <= 0 && !file.IsDeleted).ToList());
         }
 
+        /// <summary>
+        /// Marks the fixture object deleted and records its tombstone time.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="deletedUtc">UTC time supplied for the deletion.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if the fixture contained the requested object, otherwise false.</returns>
         public Task<bool> MarkDeletedAsync(Guid id, DateTime deletedUtc, CancellationToken cancellationToken = default)
         {
             var file = _items.FirstOrDefault(item => item.Id == id);
@@ -1053,18 +1532,42 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             return Task.FromResult(true);
         }
 
+        /// <summary>
+        /// Removes matching stored file records from the fixture.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if at least one row was removed, otherwise false.</returns>
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.RemoveAll(file => file.Id == id) > 0);
         }
     }
 
+    /// <summary>
+    /// Provides a controllable storage backend for testing multipart merge commit outcomes.
+    /// </summary>
     private sealed class TestFileStorageService : SCP.StorageFSC.InterfacesService.IFileStorageService, IStagedFileStorageService
     {
+        /// <summary>
+        /// Paths used to locate content published by the test storage backend.
+        /// </summary>
         private readonly ApplicationPaths _applicationPaths;
+        /// <summary>
+        /// Fixture repository containing the metadata for stored physical objects.
+        /// </summary>
         private readonly InMemoryStoredFileRepository _storedFiles;
+        /// <summary>
+        /// Callback that supplies an optional failure for the next storage commit.
+        /// </summary>
         private readonly Func<Exception?> _commitFailure;
 
+        /// <summary>
+        /// Initializes the fixture storage backend with its storage paths, repository, and fault injection callback.
+        /// </summary>
+        /// <param name="applicationPaths">Paths for fixture storage content.</param>
+        /// <param name="storedFiles">Repository for metadata describing test content.</param>
+        /// <param name="commitFailure">Callback returning the commit error to inject, or null for the normal fixture commit.</param>
         public TestFileStorageService(ApplicationPaths applicationPaths, InMemoryStoredFileRepository storedFiles, Func<Exception?> commitFailure)
         {
             _applicationPaths = applicationPaths;
@@ -1072,6 +1575,13 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             _commitFailure = commitFailure;
         }
 
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="request">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<SCP.StorageFSC.Data.Dto.SaveFileResult> SaveFileAsync(
             SCP.StorageFSC.Data.Dto.SaveFileRequest request,
             CancellationToken cancellationToken = default)
@@ -1079,6 +1589,15 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             throw new NotSupportedException();
         }
 
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="tempFilePath">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="originalFileName">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="contentType">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<SCP.StorageFSC.Data.Models.StoredFile> StoreTemporaryFileAsync(
             string tempFilePath,
             string originalFileName,
@@ -1088,6 +1607,13 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             throw new NotSupportedException("Multipart completion must consume the verified staged artifact.");
         }
 
+        /// <summary>
+        /// Publishes the staged test content and records its commit, unless a failure is injected.
+        /// </summary>
+        /// <param name="session">Multipart session whose assembled content is being committed.</param>
+        /// <param name="staged">Staged file produced by the background merge.</param>
+        /// <param name="cancellationToken">Token checked before committing.</param>
+        /// <returns>Result reported to the merge processor after publication.</returns>
         async Task<StorageCommitResult> IStagedFileStorageService.CommitMultipartAsync(
             MultipartUploadSession session, StagedFile staged, CancellationToken cancellationToken)
         {
@@ -1125,6 +1651,13 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             }, false);
         }
 
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="fileGuid">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<SCP.StorageFSC.Data.Dto.StoredTenantFileDto?> GetFileInfoAsync(
             Guid fileGuid,
             CancellationToken cancellationToken = default)
@@ -1132,12 +1665,25 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             throw new NotSupportedException();
         }
 
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<IReadOnlyList<SCP.StorageFSC.Data.Dto.StoredTenantFileDto>> GetFilesAsync(
             CancellationToken cancellationToken = default)
         {
             throw new NotSupportedException();
         }
 
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="fileGuid">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<SCP.StorageFSC.Data.Dto.FileContentResult?> OpenReadAsync(
             Guid fileGuid,
             CancellationToken cancellationToken = default)
@@ -1145,6 +1691,13 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             throw new NotSupportedException();
         }
 
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="fileGuid">Argument required by the interface. The fixture rejects the call before using it.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<bool> DeleteFileAsync(
             Guid fileGuid,
             CancellationToken cancellationToken = default)
@@ -1152,33 +1705,73 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             throw new NotSupportedException();
         }
 
+        /// <summary>
+        /// Rejects an operation this fixture intentionally leaves unsupported.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller. The fixture rejects the call immediately.</param>
+        /// <returns>No value is returned because the operation throws.</returns>
+        /// <exception cref="NotSupportedException">Whenever this unsupported operation is invoked.</exception>
         public Task<int> DeleteOrphanFilesAsync(CancellationToken cancellationToken = default)
         {
             throw new NotSupportedException();
         }
     }
 
+    /// <summary>
+    /// Tracks staged part metadata in memory so upload, replacement, merge, and cleanup tests can inspect it.
+    /// </summary>
     private sealed class InMemoryMultipartUploadPartRepository : IMultipartUploadPartRepository
     {
+        /// <summary>
+        /// Fixture collection of uploaded part records.
+        /// </summary>
         private readonly List<MultipartUploadPart> _items = [];
+        /// <summary>
+        /// Gets the fixture's current uploaded part records for test assertions.
+        /// </summary>
         public IReadOnlyList<MultipartUploadPart> Items => _items;
 
+        /// <summary>
+        /// Appends a multipart part to the in-memory fixture.
+        /// </summary>
+        /// <param name="part">Multipart upload part record.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The internal ID of the supplied record.</returns>
         public Task<Guid> InsertAsync(MultipartUploadPart part, CancellationToken cancellationToken = default)
         {
             _items.Add(part);
             return Task.FromResult(part.Id);
         }
 
+        /// <summary>
+        /// Looks up a fixture multipart part by internal ID.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The first matching record, or null if none matches.</returns>
         public Task<MultipartUploadPart?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.FirstOrDefault(part => part.Id == id));
         }
 
+        /// <summary>
+        /// Looks up an uploaded part using its public ID in the fixture collection.
+        /// </summary>
+        /// <param name="publicId">Public part ID to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by the fixture.</param>
+        /// <returns>First matching part, or null when the ID is absent.</returns>
         public Task<MultipartUploadPart?> GetByPublicIdAsync(Guid publicId, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.FirstOrDefault(part => part.Id == publicId));
         }
 
+        /// <summary>
+        /// Looks up a fixture multipart part by session ID and part number.
+        /// </summary>
+        /// <param name="multipartUploadSessionId">Internal ID of the session owning the part.</param>
+        /// <param name="partNumber">Part number within the session.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The first matching record, or null if none matches.</returns>
         public Task<MultipartUploadPart?> GetBySessionAndPartNumberAsync(
             Guid multipartUploadSessionId,
             int partNumber,
@@ -1189,6 +1782,12 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
                 part.PartNumber == partNumber));
         }
 
+        /// <summary>
+        /// Lists the multipart part records belonging to the selected session.
+        /// </summary>
+        /// <param name="multipartUploadSessionId">Internal ID of the session owning the part.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>A new list of matching records, or an empty list if none match.</returns>
         public Task<IReadOnlyList<MultipartUploadPart>> GetBySessionIdAsync(
             Guid multipartUploadSessionId,
             CancellationToken cancellationToken = default)
@@ -1197,6 +1796,12 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
                 _items.Where(part => part.MultipartUploadSessionId == multipartUploadSessionId).ToList());
         }
 
+        /// <summary>
+        /// Counts uploaded or verified part records for the fixture session.
+        /// </summary>
+        /// <param name="multipartUploadSessionId">Internal ID of the session owning the part.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>Number of matching parts.</returns>
         public Task<int> CountUploadedPartsAsync(Guid multipartUploadSessionId, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.Count(part =>
@@ -1204,6 +1809,12 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
                 part.Status is MultipartUploadPartStatus.Uploaded or MultipartUploadPartStatus.Verified));
         }
 
+        /// <summary>
+        /// Stores the multipart part in the fixture, replacing a record with the same ID.
+        /// </summary>
+        /// <param name="part">Multipart upload part record.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>The ID of the stored part.</returns>
         public Task<Guid> UpsertAsync(MultipartUploadPart part, CancellationToken cancellationToken = default)
         {
             var existing = _items.FindIndex(item => item.Id == part.Id);
@@ -1215,6 +1826,12 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             return Task.FromResult(part.Id);
         }
 
+        /// <summary>
+        /// Replaces an existing multipart part in the fixture.
+        /// </summary>
+        /// <param name="part">Multipart upload part record.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if the existing record was replaced, or false if its ID is absent.</returns>
         public Task<bool> UpdateAsync(MultipartUploadPart part, CancellationToken cancellationToken = default)
         {
             var existing = _items.FindIndex(item => item.Id == part.Id);
@@ -1225,6 +1842,19 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             return Task.FromResult(true);
         }
 
+        /// <summary>
+        /// Updates a fixture part's lifecycle state, timing, and integrity information.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="status">Lifecycle state to match or store.</param>
+        /// <param name="uploadedAtUtc">UTC upload time when supplied.</param>
+        /// <param name="errorMessage">Optional error detail to store on the record.</param>
+        /// <param name="retryCount">Replacement retry count, or null to preserve the stored count.</param>
+        /// <param name="lastFailedAtUtc">UTC time of the most recent failed attempt when supplied.</param>
+        /// <param name="checksumSha256">Optional part integrity fingerprint.</param>
+        /// <param name="providerPartETag">Optional ETag supplied by the storage provider.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if the part exists and was updated, otherwise false.</returns>
         public Task<bool> UpdateStatusAsync(
             Guid id,
             MultipartUploadPartStatus status,
@@ -1250,11 +1880,23 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             return Task.FromResult(true);
         }
 
+        /// <summary>
+        /// Removes parts associated with the selected fixture session.
+        /// </summary>
+        /// <param name="multipartUploadSessionId">Internal ID of the session owning the part.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if at least one matching part was removed, otherwise false.</returns>
         public Task<bool> DeleteBySessionIdAsync(Guid multipartUploadSessionId, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.RemoveAll(part => part.MultipartUploadSessionId == multipartUploadSessionId) > 0);
         }
 
+        /// <summary>
+        /// Removes matching multipart part records from the fixture.
+        /// </summary>
+        /// <param name="id">Internal record ID to match.</param>
+        /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by this in-memory operation.</param>
+        /// <returns>True if at least one row was removed, otherwise false.</returns>
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(_items.RemoveAll(part => part.Id == id) > 0);

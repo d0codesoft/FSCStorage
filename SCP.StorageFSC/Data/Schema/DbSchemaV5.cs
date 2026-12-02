@@ -1,11 +1,24 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace SCP.StorageFSC.Data.Schema
 {
+    /// <summary>
+    /// Introduces tenant deletion records so physical cleanup can run after the tenant is removed.
+    /// </summary>
     public sealed class DbSchemaV5 : DbSchemaBase
     {
+        /// <inheritdoc />
         public override int CurrentSchemaVersion => 5;
 
+        /// <inheritdoc />
         public override string Name => "Track deleted tenants for deferred file cleanup";
 
+        /// <summary>
+        /// Gets the migration SQL. DDL for deletion tombstones and indexes used to find pending cleanup.
+        /// </summary>
         protected override string Sql => """
             CREATE TABLE IF NOT EXISTS deleted_tenants
             (

@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 using SCP.StorageFSC.Data.Models;
 
 namespace scp.filestorage.Data.Models
@@ -7,6 +12,9 @@ namespace scp.filestorage.Data.Models
     /// </summary>
     public sealed class UserLoginChallenge : EntityBase
     {
+        /// <summary>
+        /// Gets or sets the account security stamp at challenge creation, used to reject challenges after the security state changes.
+        /// </summary>
         public string? SecurityStamp { get; set; }
 
         /// <summary>

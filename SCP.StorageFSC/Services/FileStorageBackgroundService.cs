@@ -1,3 +1,8 @@
+// ============================================================================
+// SCODEAX | Software Engineering & Systems
+// Copyright (c) 2026 Alexandr Maievsky. All rights reserved.
+// ============================================================================
+
 namespace scp.filestorage.Services
 {
     using scp.filestorage.Data.Models;
@@ -5,12 +10,20 @@ namespace scp.filestorage.Services
     using SCP.StorageFSC.InterfacesService;
     using SCP.StorageFSC.Data.Repositories;
 
+    /// <summary>Restores the durable task queue and dispatches storage maintenance work to scoped processors.</summary>
     public sealed class FileStorageBackgroundService : BackgroundService
     {
+        /// <summary>Queue supplying durable storage tasks to the hosted worker.</summary>
         private readonly IFileStorageBackgroundTaskQueue _queue;
+        /// <summary>Factory for scopes that resolve repositories and task processors.</summary>
         private readonly IServiceScopeFactory _scopeFactory;
+        /// <summary>Logger for startup recovery, dispatch, and task outcomes.</summary>
         private readonly ILogger<FileStorageBackgroundService> _logger;
 
+        /// <summary>Initializes a hosted dispatcher for storage maintenance tasks.</summary>
+        /// <param name="queue">Queue to restore and read.</param>
+        /// <param name="scopeFactory">Factory for per-operation dependency scopes.</param>
+        /// <param name="logger">Logger for task processing and startup recovery.</param>
         public FileStorageBackgroundService(
             IFileStorageBackgroundTaskQueue queue,
             IServiceScopeFactory scopeFactory,
@@ -21,6 +34,8 @@ namespace scp.filestorage.Services
             _logger = logger;
         }
 
+        /// <summary>Restores active tasks, schedules startup maintenance, and dispatches tasks until cancellation.</summary>
+        /// <param name="stoppingToken">Token that signals application shutdown.</param>
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             await _queue.RestoreActiveAsync(stoppingToken);
@@ -43,6 +58,8 @@ namespace scp.filestorage.Services
             }
         }
 
+        /// <summary>Queues merge work for sessions already marked Completing when the application starts.</summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         private async Task ResumeCompletingMultipartUploadsAsync(CancellationToken cancellationToken)
         {
             try
@@ -76,6 +93,8 @@ namespace scp.filestorage.Services
             }
         }
 
+        /// <summary>Queues the startup database and filesystem consistency check.</summary>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
         private async Task QueueDatabaseConsistencyCheckAsync(CancellationToken cancellationToken)
         {
             try
@@ -96,6 +115,9 @@ namespace scp.filestorage.Services
             }
         }
 
+        /// <summary>Dispatches one durable task and persists its completion, failure, or cancellation status.</summary>
+        /// <param name="task">Durable storage work item to execute.</param>
+        /// <param name="cancellationToken">Token that cancels task execution during application shutdown.</param>
         private async Task ExecuteTaskAsync(
             FileStorageBackgroundTask task,
             CancellationToken cancellationToken)
