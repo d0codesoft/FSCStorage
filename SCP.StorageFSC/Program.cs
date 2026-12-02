@@ -148,6 +148,9 @@ builder.Services.Configure<FileStorageCleanupOptions>(
     builder.Configuration.GetSection("FileStorageCleanup"));
 
 builder.Services.AddSingleton<SystemSettingsRuntimeOptions>();
+builder.Services.AddSingleton<IFileTransferSettingsPublisher, FileTransferSettingsPublisher>();
+builder.Services.AddSingleton<FileTransferSettingsCoordinator>();
+builder.Services.AddHostedService<FileTransferSettingsReconciliationService>();
 builder.Services.AddSingleton(_ => new FileTransferLimiter(
     maxConcurrentUploads: 4,
     maxConcurrentDownloads: 20,

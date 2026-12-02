@@ -49,6 +49,8 @@ namespace fsc_adm_cli.Services
             _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         }
 
+        public int MaxReadRetries { get; set; } = 3;
+
         public Task<IReadOnlyList<TenantDto>> GetTenantsAsync(CancellationToken cancellationToken = default)
         {
             return GetJsonAsync<IReadOnlyList<TenantDto>>("ui-api/tenants", cancellationToken);
@@ -63,7 +65,7 @@ namespace fsc_adm_cli.Services
         {
             await EnsureAdminSessionAsync(cancellationToken).ConfigureAwait(false);
 
-            using var response = await _httpClient.GetAsync("ui-api/tenant/me", cancellationToken).ConfigureAwait(false);
+            using var response = await SendGetAsync("ui-api/tenant/me", null, cancellationToken).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound)
                 return null;
 
@@ -118,7 +120,7 @@ namespace fsc_adm_cli.Services
                 return;
 
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            throw CreateApiException("Failed to revoke API token", response.StatusCode, body);
+            throw ApiException("Failed to revoke API token", response, body);
         }
 
         public async Task<SaveFileResultDto> UploadBytesAsync(
@@ -129,12 +131,25 @@ namespace fsc_adm_cli.Services
             string? externalKey,
             CancellationToken cancellationToken = default)
         {
+            await using var source = new MemoryStream(bytes, writable: false);
+            return await UploadStreamAsync(apiToken, fileName, source, category, externalKey, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>Streams an upload once; consumes and disposes source. A rejected ordinary POST is never replayed automatically.</summary>
+        public async Task<SaveFileResultDto> UploadStreamAsync(
+            string apiToken,
+            string fileName,
+            Stream source,
+            string? category,
+            string? externalKey,
+            CancellationToken cancellationToken = default)
+        {
             using var request = new HttpRequestMessage(HttpMethod.Post, "api/files");
             request.Headers.Add(_name_api_token, apiToken);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
             using var form = new MultipartFormDataContent();
-            using var fileContent = new ByteArrayContent(bytes);
+            using var fileContent = new StreamContent(source);
             fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             form.Add(fileContent, "file", fileName);
 
@@ -165,19 +180,24 @@ namespace fsc_adm_cli.Services
             return GetOptionalJsonWithTokenAsync<StoredTenantFileDto>(apiToken, $"api/files/{fileGuid}/metadata", cancellationToken);
         }
 
+        // Compatibility helper for callers that explicitly require a byte array. Prefer DownloadFileToAsync for large files.
         public async Task<byte[]> DownloadFileAsync(string apiToken, Guid fileGuid, CancellationToken cancellationToken = default)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"api/files/{fileGuid}");
-            request.Headers.Add(_name_api_token, apiToken);
+            using var destination = new MemoryStream();
+            await DownloadFileToAsync(apiToken, fileGuid, destination, cancellationToken).ConfigureAwait(false);
+            return destination.ToArray();
+        }
 
-            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        public async Task DownloadFileToAsync(string apiToken, Guid fileGuid, Stream destination, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(destination);
+            using var response = await SendGetAsync($"api/files/{fileGuid}", apiToken, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                throw CreateApiException("Failed to download file", response.StatusCode, body);
+                throw ApiException("Failed to download file", response, body);
             }
-
-            return await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+            await response.Content.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
         }
 
         public async Task DeleteFileAsync(string apiToken, Guid fileGuid, CancellationToken cancellationToken = default)
@@ -190,7 +210,7 @@ namespace fsc_adm_cli.Services
                 return;
 
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            throw CreateApiException("Failed to delete file", response.StatusCode, body);
+            throw ApiException("Failed to delete file", response, body);
         }
 
         public async Task<FileStorageBackgroundTaskDto> QueueFileStorageConsistencyCheckAsync(CancellationToken cancellationToken = default)
@@ -218,11 +238,7 @@ namespace fsc_adm_cli.Services
 
         private async Task<T?> GetOptionalJsonWithTokenAsync<T>(string apiToken, string path, CancellationToken cancellationToken)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, path);
-            request.Headers.Add(_name_api_token, apiToken);
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-
-            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            using var response = await SendGetAsync(path, apiToken, cancellationToken).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound)
                 return default;
 
@@ -233,20 +249,13 @@ namespace fsc_adm_cli.Services
         {
             await EnsureAdminSessionAsync(cancellationToken).ConfigureAwait(false);
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, path);
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-
-            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            using var response = await SendGetAsync(path, null, cancellationToken).ConfigureAwait(false);
             return await ReadRequiredJsonAsync<T>(response, $"Failed to GET {path}", cancellationToken).ConfigureAwait(false);
         }
 
         private async Task<T> GetJsonWithTokenCoreAsync<T>(string apiToken, string path, CancellationToken cancellationToken)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, path);
-            request.Headers.Add(_name_api_token, apiToken);
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-
-            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            using var response = await SendGetAsync(path, apiToken, cancellationToken).ConfigureAwait(false);
             return await ReadRequiredJsonAsync<T>(response, $"Failed to GET {path}", cancellationToken).ConfigureAwait(false);
         }
 
@@ -257,7 +266,7 @@ namespace fsc_adm_cli.Services
         {
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
-                throw CreateApiException(message, response.StatusCode, body);
+                throw ApiException(message, response, body);
 
             var result = JsonSerializer.Deserialize<T>(body, JsonOptions.Default);
             if (result is null)
@@ -265,6 +274,20 @@ namespace fsc_adm_cli.Services
 
             return result;
         }
+
+        private Task<HttpResponseMessage> SendGetAsync(string path, string? apiToken, CancellationToken cancellationToken) =>
+            TransferRetry.SendGetAsync(_httpClient, () =>
+            {
+                var request = new HttpRequestMessage(HttpMethod.Get, path);
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                if (apiToken is not null) request.Headers.Add(_name_api_token, apiToken);
+                return request;
+            }, MaxReadRetries, cancellationToken);
+
+        private static Exception ApiException(string message, HttpResponseMessage response, string body) =>
+            response.StatusCode == HttpStatusCode.TooManyRequests
+                ? new TransferRejectedException(message, response, body)
+                : CreateApiException(message, response.StatusCode, body);
 
         private static Exception CreateApiException(string message, HttpStatusCode statusCode, string body)
         {

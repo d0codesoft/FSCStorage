@@ -469,6 +469,34 @@ namespace scp.filestorage.webui.Services
                 ?? [];
         }
 
+        public async Task<FileTransferSettingsResponseModel> GetFileTransferSettingsAsync(CancellationToken cancellationToken = default)
+        {
+            using var response = await _httpClient.GetAsync("ui-api/settings/file-transfer", cancellationToken);
+            await EnsureSuccessAsync(response, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<FileTransferSettingsResponseModel>(cancellationToken)
+                ?? throw new InvalidOperationException("The server returned an empty settings response.");
+        }
+
+        public async Task<FileTransferSettingsResponseModel> UpdateFileTransferSettingsAsync(
+            FileTransferSettingsUpdateRequestModel request, CancellationToken cancellationToken = default)
+        {
+            using var response = await _httpClient.PutAsJsonAsync("ui-api/settings/file-transfer", request, cancellationToken);
+            if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.ServiceUnavailable)
+            {
+                var current = await response.Content.ReadFromJsonAsync<FileTransferSettingsResponseModel>(cancellationToken)
+                    ?? throw new InvalidOperationException("The server returned an empty settings response.");
+                if (response.StatusCode == HttpStatusCode.Conflict) throw new FileTransferSettingsConflictException(current);
+                if (current.Status != "Pending")
+                    throw new HttpRequestException("The settings service is unavailable; the save could not be confirmed.", null, response.StatusCode);
+                // A 503 snapshot identifies a committed revision whose runtime publication is
+                // pending. Returning it prevents accidental resubmission of an already saved edit.
+                return current;
+            }
+            await EnsureSuccessAsync(response, cancellationToken);
+            return await response.Content.ReadFromJsonAsync<FileTransferSettingsResponseModel>(cancellationToken)
+                ?? throw new InvalidOperationException("The server returned an empty settings response.");
+        }
+
         public async Task<SystemSettingViewModel?> GetSystemSettingAsync(
             string name,
             CancellationToken cancellationToken = default)

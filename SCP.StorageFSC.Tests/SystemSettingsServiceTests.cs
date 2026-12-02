@@ -7,6 +7,7 @@ using Serilog.Core;
 using Serilog.Events;
 using Microsoft.AspNetCore.Http;
 using SCP.StorageFSC.Controllers;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace SCP.StorageFSC.Tests;
 
@@ -24,8 +25,8 @@ public sealed class SystemSettingsServiceTests
                 User = AuthController.CreatePrincipal(Guid.CreateVersion7(), "Administrator", [scp.filestorage.Data.Models.SystemRoles.Administrator])
             }
         };
-        var sut = new SystemSettingsService(new InMemorySystemSettingRepository(), accessor, limiter,
-            new SystemSettingsRuntimeOptions(), new LoggingLevelSwitch(LogEventLevel.Debug), http);
+        using var coordinator = Coordinator(limiter);
+        var sut = new SystemSettingsService(new InMemorySystemSettingRepository(), accessor, coordinator, http);
 
         var settings = await sut.GetAllAsync(TestContext.Current.CancellationToken);
 
@@ -41,8 +42,8 @@ public sealed class SystemSettingsServiceTests
         await using var limiter = new FileTransferLimiter(4, 20, 1024, 1024);
         var repository = new InMemorySystemSettingRepository();
         var accessor = new AdminCurrentTenantAccessor { Current = new CurrentTenantContext { IsAdmin = false } };
-        var sut = new SystemSettingsService(repository, accessor, limiter,
-            new SystemSettingsRuntimeOptions(), new LoggingLevelSwitch(LogEventLevel.Debug));
+        using var coordinator = Coordinator(limiter);
+        var sut = new SystemSettingsService(repository, accessor, coordinator);
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
         {
@@ -58,7 +59,7 @@ public sealed class SystemSettingsServiceTests
     }
 
     [Fact]
-    public async Task UpdateAsync_WhenKnownFileTransferSetting_StoresValueAndAppliesLimiterSettings()
+    public async Task UpdateAsync_WhenManagedSetting_RequiresAtomicRevisionAwareEndpoint()
     {
         await using var limiter = new FileTransferLimiter(
             maxConcurrentUploads: 4,
@@ -69,13 +70,13 @@ public sealed class SystemSettingsServiceTests
         await SeedDefaultsAsync(repository, TestContext.Current.CancellationToken);
         var sut = CreateService(repository, limiter);
 
-        var setting = await sut.UpdateAsync(
+        await Assert.ThrowsAsync<ArgumentException>(() => sut.UpdateAsync(
             SystemSettingsService.MaxConcurrentUploadsName,
             new UpdateSystemSettingRequest { Value = "8" },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken));
 
-        Assert.Equal("8", setting.Value);
-        Assert.Equal(8, limiter.CurrentSettings.MaxConcurrentUploads);
+        Assert.Equal("4", (await repository.GetByNameAsync(SystemSettingsService.MaxConcurrentUploadsName, TestContext.Current.CancellationToken))!.Value);
+        Assert.Equal(4, limiter.CurrentSettings.MaxConcurrentUploads);
         Assert.Equal(20, limiter.CurrentSettings.MaxConcurrentDownloads);
     }
 
@@ -87,12 +88,8 @@ public sealed class SystemSettingsServiceTests
             maxConcurrentDownloads: 20,
             uploadBytesPerSecond: 50L * 1024 * 1024,
             downloadBytesPerSecond: 100L * 1024 * 1024);
-        var sut = new SystemSettingsService(
-            new InMemorySystemSettingRepository(),
-            new AdminCurrentTenantAccessor(),
-            limiter,
-            new SystemSettingsRuntimeOptions(),
-            new LoggingLevelSwitch(LogEventLevel.Debug));
+        using var coordinator = Coordinator(limiter);
+        var sut = new SystemSettingsService(new InMemorySystemSettingRepository(), new AdminCurrentTenantAccessor(), coordinator);
 
         await Assert.ThrowsAsync<ArgumentException>(() => sut.UpdateAsync(
             SystemSettingsService.UploadBytesPerSecondName,
@@ -118,12 +115,8 @@ public sealed class SystemSettingsServiceTests
         }, TestContext.Current.CancellationToken);
         var runtimeOptions = new SystemSettingsRuntimeOptions();
         var levelSwitch = new LoggingLevelSwitch(LogEventLevel.Debug);
-        var sut = new SystemSettingsService(
-            repository,
-            new AdminCurrentTenantAccessor(),
-            limiter,
-            runtimeOptions,
-            levelSwitch);
+        using var coordinator = new FileTransferSettingsCoordinator(new FileTransferSettingsPublisher(limiter, runtimeOptions, levelSwitch), NullLogger<FileTransferSettingsCoordinator>.Instance);
+        var sut = new SystemSettingsService(repository, new AdminCurrentTenantAccessor(), coordinator);
 
         await sut.LoadFileTransferLimiterSettingsAsync(TestContext.Current.CancellationToken);
 
@@ -140,10 +133,12 @@ public sealed class SystemSettingsServiceTests
         return new SystemSettingsService(
             repository,
             new AdminCurrentTenantAccessor(),
-            limiter,
-            new SystemSettingsRuntimeOptions(),
-            new LoggingLevelSwitch(LogEventLevel.Debug));
+            Coordinator(limiter));
     }
+
+    private static FileTransferSettingsCoordinator Coordinator(FileTransferLimiter limiter) => new(
+        new FileTransferSettingsPublisher(limiter, new SystemSettingsRuntimeOptions(), new LoggingLevelSwitch(LogEventLevel.Debug)),
+        NullLogger<FileTransferSettingsCoordinator>.Instance);
 
     private static async Task SeedDefaultsAsync(
         ISystemSettingRepository repository,
@@ -239,6 +234,22 @@ public sealed class SystemSettingsServiceTests
     private sealed class InMemorySystemSettingRepository : ISystemSettingRepository
     {
         private readonly Dictionary<string, SystemSetting> _settings = new(StringComparer.OrdinalIgnoreCase);
+        private long _revision;
+
+        public Task<SystemSettingsSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
+        {
+            foreach (var setting in FileTransferSettingsPolicy.ToSettings(FileTransferSettingsPolicy.Defaults))
+                _settings.TryAdd(setting.Name, setting);
+            return Task.FromResult(new SystemSettingsSnapshot(_revision, _settings.Values.ToArray()));
+        }
+
+        public async Task<SystemSettingsSnapshot> SaveSnapshotAsync(long expectedRevision, IReadOnlyList<SystemSetting> settings, CancellationToken cancellationToken = default)
+        {
+            if (_revision != expectedRevision) throw new SettingsRevisionConflictException();
+            foreach (var setting in settings) await UpsertAsync(setting, cancellationToken);
+            _revision++;
+            return await GetSnapshotAsync(cancellationToken);
+        }
 
         public Task<IReadOnlyList<SystemSetting>> GetAllAsync(CancellationToken cancellationToken = default)
         {

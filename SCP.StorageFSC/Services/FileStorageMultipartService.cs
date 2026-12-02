@@ -79,7 +79,7 @@ namespace scp.filestorage.Services
             var normalizedFileName = Path.GetFileNameWithoutExtension(originalFileName).Trim();
             var extension = Path.GetExtension(originalFileName);
             var partCount = 1 + (request.FileSize - 1) / request.PartSize;
-            if (partCount > 10_000)
+            if (partCount > FileUploadLimits.MaximumMultipartParts)
                 throw new ArgumentException("Multipart uploads are limited to 10000 parts.", nameof(request.FileSize));
             var totalParts = (int)partCount;
             var tempStoragePrefix = BuildTempStoragePrefix(request.TenantId, uploadId);

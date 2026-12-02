@@ -4,6 +4,12 @@ using System.Text.Json.Serialization;
 
 namespace scp_fs_cli.Services
 {
+    public sealed record MultipartUploadCapabilities(
+        [property: JsonPropertyName("minPartSizeBytes")] long MinPartSizeBytes,
+        [property: JsonPropertyName("maxPartSizeBytes")] long MaxPartSizeBytes,
+        [property: JsonPropertyName("maxParts")] int MaxParts,
+        [property: JsonPropertyName("maxSingleFileBytes")] long MaxSingleFileBytes);
+
     public sealed record InitMultipartUploadRequest(
         [property: JsonPropertyName("fileName")] string FileName,
         [property: JsonPropertyName("fileSize")] long FileSize,

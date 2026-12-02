@@ -1,4 +1,5 @@
 using scp_fs_cli.Infrastructure;
+using Fsc.Client;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -7,9 +8,6 @@ namespace scp_fs_cli.Services
 {
     public sealed class FileUploadService
     {
-        private const long SimpleUploadThresholdBytes = 200L * 1024 * 1024;
-        private const long MinMultipartPartSizeBytes = 5L * 1024 * 1024;
-        private const long MaxMultipartPartSizeBytes = 100L * 1024 * 1024;
         private static readonly TimeSpan MultipartCompletionPollDelay = TimeSpan.FromSeconds(2);
 
         private readonly ClientCliClientFactory _clientFactory;
@@ -34,8 +32,8 @@ namespace scp_fs_cli.Services
             if (threads <= 0)
                 throw new ArgumentOutOfRangeException(nameof(threads), "Thread count must be greater than 0.");
 
-            if (retries < 0)
-                throw new ArgumentOutOfRangeException(nameof(retries), "Retry count cannot be negative.");
+            if (retries < 0 || retries > TransferRetry.MaximumRetries)
+                throw new ArgumentOutOfRangeException(nameof(retries), $"Retry count must be between 0 and {TransferRetry.MaximumRetries}.");
 
             using var client = await _clientFactory.CreateAsync(configPath, cancellationToken).ConfigureAwait(false);
 
@@ -43,8 +41,11 @@ namespace scp_fs_cli.Services
             Console.WriteLine($"File: {fileInfo.FullName}");
             Console.WriteLine($"Size: {SizeFormatter.Format(fileInfo.Length)} : {fileInfo.Length} bytes");
 
+            var capabilities = await client.GetMultipartCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
+            if (capabilities.MaxSingleFileBytes <= 0)
+                throw new InvalidDataException("The service returned an invalid standard-upload size limit.");
             UploadResult result;
-            if (fileInfo.Length < SimpleUploadThresholdBytes)
+            if (fileInfo.Length <= capabilities.MaxSingleFileBytes)
             {
                 Console.WriteLine("Mode: simple upload");
                 result = await UploadWholeFileAsync(client, fileInfo, category, externalKey, cancellationToken).ConfigureAwait(false);
@@ -52,7 +53,7 @@ namespace scp_fs_cli.Services
             else
             {
                 var effectiveThreads = Math.Max(1, threads);
-                var partSize = CalculateOptimalPartSize(fileInfo.Length, effectiveThreads);
+                var partSize = CalculateOptimalPartSize(fileInfo.Length, effectiveThreads, capabilities);
 
                 Console.WriteLine("Mode: multipart upload");
                 Console.WriteLine($"Threads: {effectiveThreads}");
@@ -314,12 +315,10 @@ namespace scp_fs_cli.Services
                 {
                     throw;
                 }
-                catch (Exception) when (attempt <= retries + 1)
+                catch (TransferRejectedException ex) when (attempt <= retries)
                 {
-                    if (attempt > retries)
-                        throw;
-
-                    var delay = TimeSpan.FromMilliseconds(500 * attempt);
+                    var delay = TransferRetry.Delay(attempt, ex.RetryAfter);
+                    if (delay > TimeSpan.FromSeconds(30)) throw;
                     Console.WriteLine($"Part {partNumber} failed on attempt {attempt}. Retrying in {delay.TotalMilliseconds:0} ms...");
                     await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
                 }
@@ -387,19 +386,21 @@ namespace scp_fs_cli.Services
             //return Convert.ToHexString(hash);
         }
 
-        private static long CalculateOptimalPartSize(long fileSize, int threadCount)
+        public static long CalculateOptimalPartSize(long fileSize, int threadCount, MultipartUploadCapabilities capabilities)
         {
-            var targetPartCount = Math.Max(threadCount * 6, 12);
-            var rawPartSize = (long)Math.Ceiling((double)fileSize / targetPartCount);
-            var clamped = Math.Max(MinMultipartPartSizeBytes, rawPartSize);
-            clamped = Math.Min(MaxMultipartPartSizeBytes, clamped);
+            ArgumentNullException.ThrowIfNull(capabilities);
+            if (fileSize <= 0 || threadCount <= 0)
+                throw new ArgumentOutOfRangeException(fileSize <= 0 ? nameof(fileSize) : nameof(threadCount));
+            if (capabilities.MinPartSizeBytes <= 0 || capabilities.MaxPartSizeBytes < capabilities.MinPartSizeBytes || capabilities.MaxParts <= 0)
+                throw new ArgumentException("The service returned invalid multipart capabilities.", nameof(capabilities));
+            static long CeilingDivide(long value, long divisor) => value / divisor + (value % divisor == 0 ? 0 : 1);
+            var requiredByCount = CeilingDivide(fileSize, capabilities.MaxParts);
+            if (requiredByCount > capabilities.MaxPartSizeBytes)
+                throw new ArgumentException("The file exceeds the service's maximum multipart capacity.", nameof(fileSize));
+            var targetPartCount = Math.Min((long)capabilities.MaxParts, Math.Max((long)threadCount * 6, 12));
+            var target = CeilingDivide(fileSize, targetPartCount);
+            return Math.Min(capabilities.MaxPartSizeBytes, Math.Max(capabilities.MinPartSizeBytes, Math.Max(requiredByCount, target)));
 
-            const long align = 1024L * 1024L;
-            var aligned = ((clamped + align - 1) / align) * align;
-            aligned = Math.Max(MinMultipartPartSizeBytes, aligned);
-            aligned = Math.Min(MaxMultipartPartSizeBytes, aligned);
-
-            return aligned;
         }
     }
 

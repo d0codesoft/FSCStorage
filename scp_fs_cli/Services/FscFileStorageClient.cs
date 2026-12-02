@@ -17,11 +17,13 @@ namespace scp_fs_cli.Services
             public static string TokenId { get; } = "Token-Id";
         }
 
-        public FscFileStorageClient(ClientConfig config)
+        public FscFileStorageClient(ClientConfig config) : this(config, null) { }
+
+        public FscFileStorageClient(ClientConfig config, HttpMessageHandler? messageHandler)
         {
             var serviceUri = ClientTransportSecurity.GetServiceUri(config.ServiceUrl);
             Config = config;
-            var handler = ClientTransportSecurity.CreateHandler();
+            var handler = messageHandler ?? ClientTransportSecurity.CreateHandler();
 
             _httpClient = new HttpClient(handler)
             {
@@ -33,12 +35,21 @@ namespace scp_fs_cli.Services
             _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         }
 
+        public int MaxReadRetries { get; set; } = 3;
+
         public ClientConfig Config { get; }
         public string ServiceUrl => Config.ServiceUrl;
 
+        public async Task<MultipartUploadCapabilities> GetMultipartCapabilitiesAsync(CancellationToken cancellationToken = default)
+        {
+            using var response = await TransferRetry.SendGetAsync(_httpClient,
+                () => new HttpRequestMessage(HttpMethod.Get, "api/multipart/capabilities"), MaxReadRetries, cancellationToken).ConfigureAwait(false);
+            return await ReadRequiredJsonAsync<MultipartUploadCapabilities>(response, "Multipart capabilities failed", cancellationToken).ConfigureAwait(false);
+        }
+
         public async Task<MultipartUploadStatusResult> GetMultipartStatusAsync(Guid uploadId, CancellationToken cancellationToken = default)
         {
-            using var response = await _httpClient.GetAsync($"api/multipart/{uploadId}/status", cancellationToken).ConfigureAwait(false);
+            using var response = await TransferRetry.SendGetAsync(_httpClient, () => new HttpRequestMessage(HttpMethod.Get, $"api/multipart/{uploadId}/status"), MaxReadRetries, cancellationToken).ConfigureAwait(false);
             return await ReadRequiredJsonAsync<MultipartUploadStatusResult>(
                 response,
                 "Multipart status failed",
@@ -151,6 +162,21 @@ namespace scp_fs_cli.Services
                 cancellationToken).ConfigureAwait(false);
         }
 
+        public async Task DownloadFileToAsync(Guid fileGuid, Stream destination, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(destination);
+            using var response = await TransferRetry.SendGetAsync(_httpClient,
+                () => new HttpRequestMessage(HttpMethod.Get, $"api/files/{fileGuid}"), MaxReadRetries, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                throw response.StatusCode == HttpStatusCode.TooManyRequests
+                    ? new TransferRejectedException("Download failed", response, body)
+                    : CreateApiException("Download failed", response.StatusCode, body);
+            }
+            await response.Content.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+        }
+
         public void Dispose()
         {
             _httpClient.Dispose();
@@ -159,6 +185,11 @@ namespace scp_fs_cli.Services
         public static Exception CreateApiException(string message, HttpStatusCode statusCode, string responseText)
         {
             var body = string.IsNullOrWhiteSpace(responseText) ? "<empty>" : responseText;
+            if (statusCode == HttpStatusCode.TooManyRequests)
+            {
+                using var response = new HttpResponseMessage(statusCode);
+                return new TransferRejectedException(message, response, body);
+            }
             return new InvalidOperationException($"{message}. HTTP {(int)statusCode} {statusCode}. Response: {body}");
         }
 
@@ -169,7 +200,9 @@ namespace scp_fs_cli.Services
         {
             var responseText = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
-                throw CreateApiException(message, response.StatusCode, responseText);
+                throw response.StatusCode == HttpStatusCode.TooManyRequests
+                    ? new TransferRejectedException(message, response, responseText)
+                    : CreateApiException(message, response.StatusCode, responseText);
 
             return JsonSerializer.Deserialize<T>(responseText, JsonOptions.Default)
                 ?? throw new InvalidOperationException($"{message}. Server returned invalid response.");

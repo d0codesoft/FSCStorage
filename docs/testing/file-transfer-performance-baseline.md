@@ -30,7 +30,7 @@ The low-rate 8 MiB upload serialized in 0.070958 s but finished in 15.208807 s. 
 
 ## Resource observations and limitations
 
-Twenty-millisecond sampling observed maximum server working set **141,553,664 bytes**, private process memory **64,688,128 bytes**, aggregate application/ASP.NET temporary-file size **33,554,432 bytes**, and **4** simultaneous temporary files. Sampling can miss shorter peaks. These process memory figures are not managed allocation totals or managed heap size.
+Twenty-millisecond sampling observed maximum server working set **141,553,664 bytes**, private process memory **64,688,128 bytes**, combined configured-TempPath/ASP.NET temporary-file size **33,554,432 bytes**, and **4** simultaneous temporary files. Sampling can miss shorter peaks. The legacy storage service additionally creates `.tmp_*` files under DataPath; those files were not sampled. Consequently the recorded temporary-file peak is an observed subset and does not establish the maximum total staging footprint. These process memory figures are not managed allocation totals or managed heap size.
 
 Host: Windows 10.0.26100, .NET 11.0.0, 8 logical CPUs. Both endpoints ran on one host, so the results do not establish WAN or physical network performance. Payload generation repeats a random 64 KiB block and does not represent all compression workloads. Concurrent CPU, antivirus and filesystem cache effects were not isolated.
 

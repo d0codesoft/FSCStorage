@@ -135,6 +135,7 @@
   "limitations": [
     "Direct Windows Kestrel pinned HTTPS only. Physical wire/disk I/O and managed allocation counters unavailable.",
     "This P1 checkpoint predates the administrative metrics/settings endpoint; scheduler grants and application body counters unavailable, so throughput is client payload per complete operation elapsed.",
-    "TLS/socket buffers are not interpreted as application consumption; admission proof withholds the entire second request body and requires429 from headers alone."
+    "TLS/socket buffers are not interpreted as application consumption; admission proof withholds the entire second request body and requires429 from headers alone.",
+    "Temporary-file sampling covered ASPNETCORE_TEMP and configured TempPath only. Legacy/P1 .tmp_* service files under DataPath were not sampled; the recorded temporary peak is a subset, not total staging consumption."
   ]
 }

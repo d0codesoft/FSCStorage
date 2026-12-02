@@ -1,0 +1,156 @@
+{
+  "timestampUtc": "2026-12-02T07:46:09.8931992Z",
+  "checks": [
+    {
+      "name": "complete-12-field-snapshot-persisted-and-applied",
+      "passed": true,
+      "seconds": 0.0467608
+    },
+    {
+      "name": "authenticated-multipart-capabilities-reflect-runtime-settings",
+      "passed": true,
+      "seconds": 0.0133645
+    },
+    {
+      "name": "invalid-complete-update-atomic-no-partial-save",
+      "passed": true,
+      "seconds": 0.0134471
+    },
+    {
+      "name": "stale-revision409",
+      "passed": true,
+      "seconds": 0.0068265
+    },
+    {
+      "name": "all-managed-generic-setting-writes-blocked",
+      "passed": true,
+      "seconds": 0.054778
+    },
+    {
+      "name": "512KiB-MiB-plus-one-long-max-exact-roundtrip",
+      "passed": true,
+      "seconds": 0.0509822
+    },
+    {
+      "name": "concurrent-CAS-updates-exactly-one-winner",
+      "passed": true,
+      "seconds": 0.0305376
+    },
+    {
+      "name": "process-restart-restores-all12-and-applied-revision",
+      "passed": true,
+      "seconds": 2.1827791
+    }
+  ],
+  "initial": {
+    "settings": {
+      "maxConcurrentUploads": 4,
+      "maxConcurrentDownloads": 20,
+      "uploadBytesPerSecond": 52428800,
+      "downloadBytesPerSecond": 104857600,
+      "minPartSizeBytes": 5242880,
+      "maxPartSizeBytes": 104857600,
+      "cleanupEnabled": true,
+      "completedTaskRetentionDays": 30,
+      "multipartUploadSessionRetentionDays": 30,
+      "cleanupInitialDelay": "00:05:00",
+      "cleanupInterval": "1.00:00:00",
+      "logLevelDefault": "Debug"
+    },
+    "defaults": {
+      "maxConcurrentUploads": 4,
+      "maxConcurrentDownloads": 20,
+      "uploadBytesPerSecond": 52428800,
+      "downloadBytesPerSecond": 104857600,
+      "minPartSizeBytes": 5242880,
+      "maxPartSizeBytes": 104857600,
+      "cleanupEnabled": true,
+      "completedTaskRetentionDays": 30,
+      "multipartUploadSessionRetentionDays": 30,
+      "cleanupInitialDelay": "00:05:00",
+      "cleanupInterval": "1.00:00:00",
+      "logLevelDefault": "Debug"
+    },
+    "constraints": {
+      "minConcurrency": 1,
+      "maxConcurrency": 2147483647,
+      "minBandwidth": 1,
+      "maxBandwidth": 9223372036854775807,
+      "minPartSize": 1,
+      "maxPartSize": 9223372036853727231,
+      "minRetentionDays": 1,
+      "maxRetentionDays": 365000,
+      "maxDelayMilliseconds": 4294967294,
+      "logLevels": [
+        "Verbose",
+        "Debug",
+        "Information",
+        "Warning",
+        "Error",
+        "Fatal"
+      ]
+    },
+    "persistedRevision": 1,
+    "appliedRevision": 1,
+    "status": "Applied",
+    "publicationError": null
+  },
+  "final": {
+    "settings": {
+      "maxConcurrentUploads": 4,
+      "maxConcurrentDownloads": 20,
+      "uploadBytesPerSecond": 52428800,
+      "downloadBytesPerSecond": 104857600,
+      "minPartSizeBytes": 5242880,
+      "maxPartSizeBytes": 104857600,
+      "cleanupEnabled": true,
+      "completedTaskRetentionDays": 30,
+      "multipartUploadSessionRetentionDays": 30,
+      "cleanupInitialDelay": "00:05:00",
+      "cleanupInterval": "1.00:00:00",
+      "logLevelDefault": "Debug"
+    },
+    "defaults": {
+      "maxConcurrentUploads": 4,
+      "maxConcurrentDownloads": 20,
+      "uploadBytesPerSecond": 52428800,
+      "downloadBytesPerSecond": 104857600,
+      "minPartSizeBytes": 5242880,
+      "maxPartSizeBytes": 104857600,
+      "cleanupEnabled": true,
+      "completedTaskRetentionDays": 30,
+      "multipartUploadSessionRetentionDays": 30,
+      "cleanupInitialDelay": "00:05:00",
+      "cleanupInterval": "1.00:00:00",
+      "logLevelDefault": "Debug"
+    },
+    "constraints": {
+      "minConcurrency": 1,
+      "maxConcurrency": 2147483647,
+      "minBandwidth": 1,
+      "maxBandwidth": 9223372036854775807,
+      "minPartSize": 1,
+      "maxPartSize": 9223372036853727231,
+      "minRetentionDays": 1,
+      "maxRetentionDays": 365000,
+      "maxDelayMilliseconds": 4294967294,
+      "logLevels": [
+        "Verbose",
+        "Debug",
+        "Information",
+        "Warning",
+        "Error",
+        "Fatal"
+      ]
+    },
+    "persistedRevision": 9,
+    "appliedRevision": 9,
+    "status": "Applied",
+    "publicationError": null
+  },
+  "failures": [],
+  "limitations": [
+    "Real Windows Kestrel pinned HTTPS and isolated SQLite. P2 gate does not require P4 metrics.",
+    "Atomic validation rollback, CAS and restart are observable public-API checks; injected mid-transaction/publication failures remain separate repository integration tests."
+  ]
+}

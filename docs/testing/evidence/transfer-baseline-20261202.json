@@ -124,6 +124,7 @@
   "measurementNotes": [
     "Client payload bytes / full operation elapsed. Upload sendSeconds observes HttpContent serialization completion into transport, not server body consumption.",
     "Baseline server lacks granted/body-byte metrics. Logical processing amplification is source audit; physical disk/wire throughput and managed allocations unavailable without ETW/EventPipe instrumentation.",
-    "Loopback pinned self-signed HTTPS, actual production Kestrel. Private isolated storage/config and ASPNETCORE_TEMP; no user data."
+    "Loopback pinned self-signed HTTPS, actual production Kestrel. Private isolated storage/config and ASPNETCORE_TEMP; no user data.",
+    "Temporary-file sampling covered ASPNETCORE_TEMP and configured TempPath only. Legacy/P1 .tmp_* service files under DataPath were not sampled; the recorded temporary peak is a subset, not total staging consumption."
   ]
 }

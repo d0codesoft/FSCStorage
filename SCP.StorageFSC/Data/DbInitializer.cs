@@ -40,8 +40,7 @@ namespace SCP.StorageFSC.Data
                 var _schemaRole = new DbSchemaRole();
                 await _schemaRole.ApplyAsync(connection, null, _logger, cancellationToken);
 
-                var schemaSetting = new DbSchemaSetting();
-                await schemaSetting.ApplyAsync(connection, null, _logger, cancellationToken);
+                await new Repositories.SystemSettingRepository(_connectionFactory).GetSnapshotAsync(cancellationToken);
             }
             catch (Exception ex)
             {

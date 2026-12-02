@@ -10,9 +10,17 @@ using System.Text;
 using System.Text.Json;
 using FscStorage.Security;
 
+if (args.Length == 0)
+{
+    Console.Error.WriteLine("Usage: TransferVerification <published-server-executable> [--p1|--p2|--verify]. Omit the mode only for the legacy baseline.");
+    Environment.ExitCode = 2;
+    return;
+}
+
 using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
 var cancellationToken = timeout.Token;
-var root = Path.Combine(Path.GetTempPath(), "fsc-transfer-baseline-" + Guid.NewGuid().ToString("N"));
+var prefix = args.Contains("--verify") ? "fsc-transfer-verification-" : args.Contains("--p2") ? "fsc-transfer-p2-" : args.Contains("--p1") ? "fsc-transfer-p1-" : "fsc-transfer-baseline-";
+var root = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 if (OperatingSystem.IsWindows())
 {
@@ -109,6 +117,11 @@ try
     if (args.Contains("--p1"))
     {
         await NetworkVerification.RunP1Async(client, key, tenantId, tenantGuid, hash, root, storageRoot, process, cancellationToken);
+        return;
+    }
+    if (args.Contains("--p2"))
+    {
+        await NetworkVerification.RunP2Async(client, root, process, cancellationToken);
         return;
     }
     if (args.Contains("--verify"))

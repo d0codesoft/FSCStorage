@@ -6,6 +6,7 @@ using SCP.StorageFSC.Data.Dto;
 using SCP.StorageFSC.Security;
 using SCP.StorageFSC.SecurityPermission;
 using SCP.StorageFSC.Services;
+using scp.filestorage.Common;
 
 namespace scp.filestorage.Controllers
 {
@@ -18,15 +19,27 @@ namespace scp.filestorage.Controllers
         private readonly IFileStorageMultipartService _multipartService;
         private readonly ILogger<MultipartController> _logger;
         private readonly StreamingFileUploadService? _uploads;
+        private readonly SystemSettingsRuntimeOptions? _options;
 
         public MultipartController(
             IFileStorageMultipartService multipartService,
             ILogger<MultipartController> logger,
-            StreamingFileUploadService? uploads = null)
+            StreamingFileUploadService? uploads = null,
+            SystemSettingsRuntimeOptions? options = null)
         {
             _multipartService = multipartService;
             _logger = logger;
             _uploads = uploads;
+            _options = options;
+        }
+
+        [HttpGet("capabilities")]
+        [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
+        public ActionResult<MultipartCapabilitiesDto> GetCapabilities()
+        {
+            var settings = (_options ?? throw new InvalidOperationException("Multipart settings are unavailable.")).Multipart;
+            return Ok(new MultipartCapabilitiesDto(settings.MinPartSizeBytes, settings.MaxPartSizeBytes,
+                FileUploadLimits.MaximumMultipartParts, FileUploadLimits.SingleFileBytes));
         }
 
         /// <summary>

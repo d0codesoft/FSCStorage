@@ -1,5 +1,7 @@
 @page "/settings"
 @attribute [Authorize(Roles = "Admin")]
+@using System.Globalization
+@using scp.filestorage.webui.Components
 @inject scp.filestorage.webui.Services.AdminApiClient ApiClient
 
 <PageTitle>System settings</PageTitle>
@@ -7,28 +9,22 @@
 <div class="page-heading">
     <div>
         <h1>System settings</h1>
-        <p>Runtime limits, cleanup cadence, multipart upload bounds, and logging.</p>
+        <p>Runtime transfer limits, multipart bounds, cleanup, and logging. Save all settings together.</p>
     </div>
-    <RadzenButton title="Refresh" aria-label="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
+    <RadzenButton title="Refresh" aria-label="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@IsBusy" ButtonStyle="ButtonStyle.Light" />
 </div>
 
 @if (!string.IsNullOrWhiteSpace(statusMessage))
 {
-    <RadzenAlert AlertStyle="AlertStyle.Success" Variant="Variant.Flat" Shade="Shade.Lighter">
-        @statusMessage
-    </RadzenAlert>
+    <RadzenAlert AlertStyle="AlertStyle.Success" Variant="Variant.Flat" Shade="Shade.Lighter">@statusMessage</RadzenAlert>
 }
-
 @if (!string.IsNullOrWhiteSpace(errorMessage))
 {
-    <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Shade="Shade.Lighter">
-        @errorMessage
-    </RadzenAlert>
+    <RadzenAlert AlertStyle="AlertStyle.Danger" Variant="Variant.Flat" Shade="Shade.Lighter">@errorMessage</RadzenAlert>
 }
-
-@if (isBusy && settings.Count == 0)
+@if (response is null)
 {
-    <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+    @if (IsBusy) { <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" /> }
 }
 else
 {
@@ -36,258 +32,165 @@ else
         <RadzenCard class="details-panel">
             <div class="details-header">
                 <h2>Runtime settings</h2>
-                <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Applied immediately" />
+                <RadzenBadge BadgeStyle="@(response.Status == "Applied" ? BadgeStyle.Success : BadgeStyle.Warning)" Text="@response.Status" />
             </div>
+            <p>Saved revision @response.PersistedRevision. Applied revision @response.AppliedRevision.</p>
+            @if (response.Status != "Applied")
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" Shade="Shade.Lighter">
+                    The saved settings are awaiting runtime publication. Refresh to check recovery; another save is unnecessary.
+                    @if (!string.IsNullOrWhiteSpace(response.PublicationError)) { <p>@response.PublicationError</p> }
+                </RadzenAlert>
+            }
+            @if (editor.Conflict is not null)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" Shade="Shade.Lighter">
+                    <p>The server changed to revision @editor.Conflict.PersistedRevision. Your unsaved values remain in the form.</p>
+                    <p>Load the current server values, or reapply your complete draft against that revision.</p>
+                    <div class="button-row">
+                        <RadzenButton title="Load current values" aria-label="Load current values" Icon="refresh" Click="LoadConflict" Disabled="@IsBusy" ButtonStyle="ButtonStyle.Light" />
+                        <RadzenButton title="Reapply my changes" aria-label="Reapply my changes" Icon="save" Click="ReapplyAsync" Disabled="@IsBusy" ButtonStyle="ButtonStyle.Primary" />
+                    </div>
+                </RadzenAlert>
+            }
 
-            <EditForm Model="@editor" OnValidSubmit="@SaveAsync">
-                <DataAnnotationsValidator />
-                <h3>File transfer limiter</h3>
-                <div class="admin-form-grid">
-                    <div>
-                        <label class="form-label" for="max-upload">Max concurrent uploads</label>
-                        <RadzenNumeric id="max-upload" TValue="int" Min="1" @bind-Value="editor.MaxConcurrentUploads" Style="width:100%" />
-                        <ValidationMessage For="@(() => editor.MaxConcurrentUploads)" />
+            <EditForm Model="@editor.Values" OnSubmit="@(_ => SaveAsync())">
+                <fieldset disabled="@IsBusy" style="border:0;padding:0;min-width:0">
+                    <h3>File transfers</h3>
+                    <div class="admin-form-grid">
+                        <div>
+                            <label class="form-label" for="max-upload">Max concurrent uploads</label>
+                            <RadzenNumeric id="max-upload" TValue="int" Min="@editor.Constraints.MinConcurrency" Max="@editor.Constraints.MaxConcurrency" @bind-Value="editor.Values.MaxConcurrentUploads" Style="width:100%" />
+                        </div>
+                        <div>
+                            <label class="form-label" for="max-download">Max concurrent downloads</label>
+                            <RadzenNumeric id="max-download" TValue="int" Min="@editor.Constraints.MinConcurrency" Max="@editor.Constraints.MaxConcurrency" @bind-Value="editor.Values.MaxConcurrentDownloads" Style="width:100%" />
+                        </div>
+                        <ExactByteInput Id="upload-speed" Label="Aggregate upload speed" Suffix="/s" Editor="@editor.Upload" Disabled="@IsBusy" />
+                        <ExactByteInput Id="download-speed" Label="Aggregate download speed" Suffix="/s" Editor="@editor.Download" Disabled="@IsBusy" />
                     </div>
-                    <div>
-                        <label class="form-label" for="max-download">Max concurrent downloads</label>
-                        <RadzenNumeric id="max-download" TValue="int" Min="1" @bind-Value="editor.MaxConcurrentDownloads" Style="width:100%" />
-                        <ValidationMessage For="@(() => editor.MaxConcurrentDownloads)" />
-                    </div>
-                    <div>
-                        <label class="form-label" for="upload-speed">Upload speed, MB/s</label>
-                        <RadzenNumeric id="upload-speed" TValue="long" Min="1" @bind-Value="editor.UploadMegabytesPerSecond" Style="width:100%" />
-                        <ValidationMessage For="@(() => editor.UploadMegabytesPerSecond)" />
-                    </div>
-                    <div>
-                        <label class="form-label" for="download-speed">Download speed, MB/s</label>
-                        <RadzenNumeric id="download-speed" TValue="long" Min="1" @bind-Value="editor.DownloadMegabytesPerSecond" Style="width:100%" />
-                        <ValidationMessage For="@(() => editor.DownloadMegabytesPerSecond)" />
-                    </div>
-                </div>
+                    <p class="secondary-cell">KiB, MiB, and GiB are binary units. Upload limits count the complete HTTP body, including multipart framing.</p>
 
-                <h3>Multipart upload</h3>
-                <div class="admin-form-grid">
-                    <div>
-                        <label class="form-label" for="min-part-size">Min part size, MB</label>
-                        <RadzenNumeric id="min-part-size" TValue="long" Min="1" @bind-Value="editor.MinPartSizeMegabytes" Style="width:100%" />
-                        <ValidationMessage For="@(() => editor.MinPartSizeMegabytes)" />
+                    <h3>Multipart uploads</h3>
+                    <div class="admin-form-grid">
+                        <ExactByteInput Id="min-part-size" Label="Minimum part size" Editor="@editor.MinimumPart" Disabled="@IsBusy" />
+                        <ExactByteInput Id="max-part-size" Label="Maximum part size" Editor="@editor.MaximumPart" Disabled="@IsBusy" />
                     </div>
-                    <div>
-                        <label class="form-label" for="max-part-size">Max part size, MB</label>
-                        <RadzenNumeric id="max-part-size" TValue="long" Min="1" @bind-Value="editor.MaxPartSizeMegabytes" Style="width:100%" />
-                        <ValidationMessage For="@(() => editor.MaxPartSizeMegabytes)" />
-                    </div>
-                </div>
 
-                <h3>File storage cleanup</h3>
-                <div class="admin-form-grid">
-                    <div>
-                        <label class="form-label" for="cleanup-enabled">Cleanup enabled</label>
-                        <RadzenSwitch id="cleanup-enabled" @bind-Value="editor.CleanupEnabled" />
+                    <h3>File storage cleanup</h3>
+                    <div class="admin-form-grid">
+                        <div>
+                            <label class="form-label" for="cleanup-enabled">Cleanup enabled</label>
+                            <RadzenSwitch id="cleanup-enabled" @bind-Value="editor.Values.CleanupEnabled" />
+                        </div>
+                        <div>
+                            <label class="form-label" for="task-retention">Completed task retention, days</label>
+                            <RadzenNumeric id="task-retention" TValue="int" Min="@editor.Constraints.MinRetentionDays" Max="@editor.Constraints.MaxRetentionDays" @bind-Value="editor.Values.CompletedTaskRetentionDays" Style="width:100%" />
+                        </div>
+                        <div>
+                            <label class="form-label" for="multipart-retention">Multipart session retention, days</label>
+                            <RadzenNumeric id="multipart-retention" TValue="int" Min="@editor.Constraints.MinRetentionDays" Max="@editor.Constraints.MaxRetentionDays" @bind-Value="editor.Values.MultipartUploadSessionRetentionDays" Style="width:100%" />
+                        </div>
+                        <div>
+                            <label class="form-label" for="initial-delay">Initial delay</label>
+                            <RadzenTextBox id="initial-delay" @bind-Value="editor.Values.CleanupInitialDelay" Style="width:100%" />
+                        </div>
+                        <div>
+                            <label class="form-label" for="cleanup-interval">Interval</label>
+                            <RadzenTextBox id="cleanup-interval" @bind-Value="editor.Values.CleanupInterval" Style="width:100%" />
+                        </div>
                     </div>
-                    <div>
-                        <label class="form-label" for="task-retention">Completed task retention, days</label>
-                        <RadzenNumeric id="task-retention" TValue="int" Min="1" @bind-Value="editor.CompletedTaskRetentionDays" Style="width:100%" />
-                        <ValidationMessage For="@(() => editor.CompletedTaskRetentionDays)" />
-                    </div>
-                    <div>
-                        <label class="form-label" for="multipart-retention">Multipart session retention, days</label>
-                        <RadzenNumeric id="multipart-retention" TValue="int" Min="1" @bind-Value="editor.MultipartUploadSessionRetentionDays" Style="width:100%" />
-                        <ValidationMessage For="@(() => editor.MultipartUploadSessionRetentionDays)" />
-                    </div>
-                    <div>
-                        <label class="form-label" for="initial-delay">Initial delay</label>
-                        <RadzenTextBox id="initial-delay" @bind-Value="editor.InitialDelay" Style="width:100%" />
-                    </div>
-                    <div>
-                        <label class="form-label" for="cleanup-interval">Interval</label>
-                        <RadzenTextBox id="cleanup-interval" @bind-Value="editor.Interval" Style="width:100%" />
-                    </div>
-                </div>
+                    <p class="secondary-cell">Durations use days.hours:minutes:seconds. Maximum: @TimeSpan.FromMilliseconds(editor.Constraints.MaxDelayMilliseconds). The enabled cleanup interval must be positive.</p>
 
-                <h3>Logging</h3>
-                <div class="admin-form-grid">
-                    <div>
-                        <label class="form-label" for="log-level">Default log level</label>
-                        <RadzenDropDown id="log-level" Data="@LogLevels" @bind-Value="editor.LogLevelDefault" Style="width:100%" />
+                    <h3>Logging</h3>
+                    <div class="admin-form-grid">
+                        <div>
+                            <label class="form-label" for="log-level">Default log level</label>
+                            <RadzenDropDown id="log-level" Data="@editor.Constraints.LogLevels" @bind-Value="editor.Values.LogLevelDefault" Style="width:100%" />
+                        </div>
                     </div>
-                </div>
-
-                <div class="button-row">
-                    <RadzenButton ButtonType="ButtonType.Submit" title="Save settings" aria-label="Save settings" Icon="save" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
-                </div>
+                    <div class="button-row">
+                        <RadzenButton ButtonType="ButtonType.Submit" title="Save all settings" aria-label="Save all settings" Icon="save" Disabled="@(IsBusy || editor.Conflict is not null)" ButtonStyle="ButtonStyle.Primary" />
+                        <RadzenButton Text="Defaults" title="Load server defaults into the draft" aria-label="Load server defaults into the draft" Click="LoadDefaults" Disabled="@(IsBusy || editor.Conflict is not null)" ButtonStyle="ButtonStyle.Light" />
+                    </div>
+                </fieldset>
             </EditForm>
         </RadzenCard>
-    </section>
-
-    <section class="data-section">
-        <h2>Stored values</h2>
-        <RadzenDataGrid Data="@settings" TItem="SystemSettingViewModel" AllowPaging="true" PageSize="15" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple" class="app-grid">
-            <Columns>
-                <RadzenDataGridColumn TItem="SystemSettingViewModel" Title="Name" Property="Name">
-                    <Template Context="setting">
-                        <div class="primary-cell">@setting.Name</div>
-                        <div class="secondary-cell">@setting.Description</div>
-                    </Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="SystemSettingViewModel" Title="Value" Property="Value">
-                    <Template Context="setting">@FormatValue(setting)</Template>
-                </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="SystemSettingViewModel" Title="Updated UTC" Property="UpdatedUtc">
-                    <Template Context="setting">@FormatUtc(setting.UpdatedUtc ?? setting.CreatedUtc)</Template>
-                </RadzenDataGridColumn>
-            </Columns>
-        </RadzenDataGrid>
     </section>
 }
 
 @code {
-    private const string MaxConcurrentUploadsName = "FileTransferLimiter.MaxConcurrentUploads";
-    private const string MaxConcurrentDownloadsName = "FileTransferLimiter.MaxConcurrentDownloads";
-    private const string UploadBytesPerSecondName = "FileTransferLimiter.UploadBytesPerSecond";
-    private const string DownloadBytesPerSecondName = "FileTransferLimiter.DownloadBytesPerSecond";
-    private const string MultipartMinPartSizeBytesName = "MultipartSetting.MinPartSizeBytes";
-    private const string MultipartMaxPartSizeBytesName = "MultipartSetting.MaxPartSizeBytes";
-    private const string CleanupEnabledName = "FileStorageCleanup.Enabled";
-    private const string CleanupCompletedTaskRetentionDaysName = "FileStorageCleanup.CompletedTaskRetentionDays";
-    private const string CleanupMultipartUploadSessionRetentionDaysName = "FileStorageCleanup.MultipartUploadSessionRetentionDays";
-    private const string CleanupInitialDelayName = "FileStorageCleanup.InitialDelay";
-    private const string CleanupIntervalName = "FileStorageCleanup.Interval";
-    private const string LoggingLogLevelDefaultName = "Logging.LogLevel.Default";
-    private const long Megabyte = 1024L * 1024L;
-    private readonly string[] LogLevels = ["Verbose", "Debug", "Information", "Warning", "Error", "Fatal"];
-
     private readonly FileTransferSettingsEditorModel editor = new();
-    private IReadOnlyList<SystemSettingViewModel> settings = [];
-    private bool isBusy;
+    private FileTransferSettingsResponseModel? response;
+    private bool loading;
+    private bool IsBusy => loading || editor.IsSaving;
     private string? errorMessage;
     private string? statusMessage;
 
-    protected override Task OnInitializedAsync()
-    {
-        return LoadAsync();
-    }
+    protected override Task OnInitializedAsync() => LoadAsync();
 
     private async Task LoadAsync()
     {
-        isBusy = true;
+        if (IsBusy) return;
+        loading = true;
         errorMessage = null;
         statusMessage = null;
-
         try
         {
-            settings = await ApiClient.GetSystemSettingsAsync();
-            editor.MaxConcurrentUploads = ReadInt(MaxConcurrentUploadsName, 4);
-            editor.MaxConcurrentDownloads = ReadInt(MaxConcurrentDownloadsName, 20);
-            editor.UploadMegabytesPerSecond = ReadLong(UploadBytesPerSecondName, 50L * Megabyte) / Megabyte;
-            editor.DownloadMegabytesPerSecond = ReadLong(DownloadBytesPerSecondName, 100L * Megabyte) / Megabyte;
-            editor.MinPartSizeMegabytes = ReadLong(MultipartMinPartSizeBytesName, 5L * Megabyte) / Megabyte;
-            editor.MaxPartSizeMegabytes = ReadLong(MultipartMaxPartSizeBytesName, 100L * Megabyte) / Megabyte;
-            editor.CleanupEnabled = ReadBool(CleanupEnabledName, true);
-            editor.CompletedTaskRetentionDays = ReadInt(CleanupCompletedTaskRetentionDaysName, 30);
-            editor.MultipartUploadSessionRetentionDays = ReadInt(CleanupMultipartUploadSessionRetentionDaysName, 30);
-            editor.InitialDelay = ReadString(CleanupInitialDelayName, "00:05:00");
-            editor.Interval = ReadString(CleanupIntervalName, "1.00:00:00");
-            editor.LogLevelDefault = ReadString(LoggingLogLevelDefaultName, "Debug");
+            response = await ApiClient.GetFileTransferSettingsAsync();
+            editor.Load(response);
         }
-        catch (Exception ex)
-        {
-            errorMessage = ex.Message;
-        }
-        finally
-        {
-            isBusy = false;
-        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { loading = false; }
     }
 
     private async Task SaveAsync()
     {
-        isBusy = true;
+        if (loading || !editor.TryBeginSave()) return;
         errorMessage = null;
         statusMessage = null;
-
         try
         {
-            await SaveSettingAsync(MaxConcurrentUploadsName, editor.MaxConcurrentUploads);
-            await SaveSettingAsync(MaxConcurrentDownloadsName, editor.MaxConcurrentDownloads);
-            await SaveSettingAsync(UploadBytesPerSecondName, checked(editor.UploadMegabytesPerSecond * Megabyte));
-            await SaveSettingAsync(DownloadBytesPerSecondName, checked(editor.DownloadMegabytesPerSecond * Megabyte));
-            await SaveSettingAsync(MultipartMinPartSizeBytesName, checked(editor.MinPartSizeMegabytes * Megabyte));
-            await SaveSettingAsync(MultipartMaxPartSizeBytesName, checked(editor.MaxPartSizeMegabytes * Megabyte));
-            await SaveSettingAsync(CleanupEnabledName, editor.CleanupEnabled.ToString().ToLowerInvariant());
-            await SaveSettingAsync(CleanupCompletedTaskRetentionDaysName, editor.CompletedTaskRetentionDays);
-            await SaveSettingAsync(CleanupMultipartUploadSessionRetentionDaysName, editor.MultipartUploadSessionRetentionDays);
-            await SaveSettingAsync(CleanupInitialDelayName, editor.InitialDelay);
-            await SaveSettingAsync(CleanupIntervalName, editor.Interval);
-            await SaveSettingAsync(LoggingLogLevelDefaultName, editor.LogLevelDefault);
-
-            settings = await ApiClient.GetSystemSettingsAsync();
-            statusMessage = "System settings saved.";
+            if (!editor.TryCreateRequest(out var request, out var validation))
+            {
+                errorMessage = validation;
+                return;
+            }
+            response = await ApiClient.UpdateFileTransferSettingsAsync(request!);
+            editor.Load(response);
+            if (response.Status == "Applied") statusMessage = $"All settings saved and applied at revision {response.PersistedRevision}.";
         }
-        catch (Exception ex)
+        catch (FileTransferSettingsConflictException conflict)
         {
-            errorMessage = ex.Message;
+            response = conflict.Current;
+            editor.PreserveConflict(conflict.Current);
+            errorMessage = conflict.Message;
         }
-        finally
-        {
-            isBusy = false;
-        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { editor.EndSave(); }
     }
 
-    private Task SaveSettingAsync(string name, long value)
+    private void LoadConflict()
     {
-        return SaveSettingAsync(name, value.ToString());
+        if (IsBusy || editor.Conflict is null) return;
+        response = editor.Conflict;
+        editor.Load(response);
+        errorMessage = null;
+        statusMessage = "Current server values loaded.";
     }
 
-    private Task SaveSettingAsync(string name, string value)
+    private async Task ReapplyAsync()
     {
-        return ApiClient.UpdateSystemSettingAsync(
-            name,
-            new UpdateSystemSettingRequestModel { Value = value });
+        if (IsBusy || editor.Conflict is null) return;
+        editor.ReapplyDraft();
+        await SaveAsync();
     }
 
-    private int ReadInt(string name, int defaultValue)
+    private void LoadDefaults()
     {
-        var value = settings.FirstOrDefault(setting => setting.Name == name)?.Value;
-        return int.TryParse(value, out var parsed) ? parsed : defaultValue;
-    }
-
-    private long ReadLong(string name, long defaultValue)
-    {
-        var value = settings.FirstOrDefault(setting => setting.Name == name)?.Value;
-        return long.TryParse(value, out var parsed) ? parsed : defaultValue;
-    }
-
-    private bool ReadBool(string name, bool defaultValue)
-    {
-        var value = settings.FirstOrDefault(setting => setting.Name == name)?.Value;
-        return bool.TryParse(value, out var parsed) ? parsed : defaultValue;
-    }
-
-    private string ReadString(string name, string defaultValue)
-    {
-        return settings.FirstOrDefault(setting => setting.Name == name)?.Value ?? defaultValue;
-    }
-
-    private static string FormatValue(SystemSettingViewModel setting)
-    {
-        if (setting.Name.EndsWith("BytesPerSecond", StringComparison.OrdinalIgnoreCase) &&
-            long.TryParse(setting.Value, out var bytesPerSecond))
-        {
-            return $"{bytesPerSecond / Megabyte} MB/s";
-        }
-
-        if (setting.Name.EndsWith("PartSizeBytes", StringComparison.OrdinalIgnoreCase) &&
-            long.TryParse(setting.Value, out var partSize))
-        {
-            return $"{partSize / Megabyte} MB";
-        }
-
-        return setting.Value;
-    }
-
-    private static string FormatUtc(DateTime value)
-    {
-        return value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss");
+        if (IsBusy || response is null || editor.Conflict is not null) return;
+        editor.LoadDefaults(response);
+        errorMessage = null;
+        statusMessage = "Server defaults loaded into the draft. Save to apply them.";
     }
 }

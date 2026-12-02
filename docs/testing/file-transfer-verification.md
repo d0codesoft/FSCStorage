@@ -26,9 +26,21 @@ The checkpoint also verifies metadata before and after file content; chunked HTT
 
 These are whole-operation measurements with one run per scenario, not statistical performance claims. The old implementation grants a one-second initial burst; the new implementation intentionally bounds that burst more tightly. A lower whole-operation rate is therefore not, by itself, evidence of a storage regression. The P1 checkpoint additionally performs integrity hashing in the client, so processing overhead is included. Do not infer physical disk throughput or managed allocations from these values.
 
-P1 maximum sampled working set was 148,721,664 bytes, private memory 68,354,048 bytes, application staging 33,554,432 bytes, and ASP.NET form-buffer temporary storage **zero**. Baseline maxima were 141,553,664 bytes working set, 64,688,128 bytes private memory, and 33,554,432 bytes combined temporary storage. Those single-run process peaks do not establish a managed-memory improvement or a change in physical I/O amplification.
+P1 maximum sampled working set was 148,721,664 bytes, private memory 68,354,048 bytes, configured-TempPath staging 33,554,432 bytes, and ASP.NET form-buffer temporary storage **zero**. Baseline maxima were 141,553,664 bytes working set, 64,688,128 bytes private memory, and 33,554,432 bytes combined configured-TempPath/ASP.NET temporary storage. Both historical samples omit legacy/P1 `.tmp_*` files under DataPath, so they are observed subsets, not total staging footprints. Those single-run process peaks do not establish a managed-memory improvement or a change in physical I/O amplification.
 
 This checkpoint predates the administrative statistics endpoint. Its scheduler-granted and application HTTP-body counters are explicitly null in the evidence. Later verification must measure those accounting domains independently.
+
+## P2 checkpoint
+
+```powershell
+dotnet run --project scripts/TransferVerification/TransferVerification.csproj -c Release -- E:/project_net/FSCStorage/publish/win-x64/scp.filestorage.exe --p2
+```
+
+[Eight passing real HTTPS/SQLite scenarios](evidence/transfer-p2-checkpoint-20261202.json) verify all twelve fields of the atomic settings snapshot, equal persisted/applied revisions, runtime multipart capabilities, coupled validation rollback without partial writes, stale-revision HTTP 409, HTTP 400 for every managed key through the generic endpoint, and exact 512 KiB/s, 1 MiB/s + 1 byte/s and `long.MaxValue` rate round-trips. Concurrent updates sharing one expected revision produce exactly one success and one conflict. The actual application process is terminated and restarted against the same private configuration/database; all twelve settings and their persisted/applied revision survive. The initial settings are restored afterward.
+
+This checkpoint does not depend on P4 metrics. It verifies observable validation atomicity and compare-and-swap behavior through real application/database components. Deliberately injected failures inside a SQLite transaction or between persistence and publication are additional repository integration tests, not established by the successful public-API cases alone.
+
+The SDK focused suite also covers typed 429 errors, optional Retry-After, bounded GET retry, cancellation, ordinary POST non-replay, streaming download ownership, advertised multipart capability deserialization, and part selection under changed bounds, limited part counts and extreme integer values.
 
 ## Verification boundaries
 

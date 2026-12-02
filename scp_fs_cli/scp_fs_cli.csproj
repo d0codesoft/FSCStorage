@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\ClientTransportSecurity.cs" Link="Infrastructure\ClientTransportSecurity.cs" />
+    <Compile Include="..\Shared\TransferRetry.cs" Link="Infrastructure\TransferRetry.cs" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
   </ItemGroup>
 
