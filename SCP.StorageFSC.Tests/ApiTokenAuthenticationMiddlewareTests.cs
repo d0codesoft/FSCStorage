@@ -11,6 +11,17 @@ namespace SCP.StorageFSC.Tests;
 public sealed class ApiTokenAuthenticationMiddlewareTests
 {
     [Fact]
+    public async Task InvokeAsync_WhenTenantIsInactive_DoesNotCreateTenantContext()
+    {
+        var tenant = CreateTenant();
+        tenant.IsActive = false;
+        var tokenId = Guid.NewGuid();
+        var context = CreateContext(CreatePrincipal(tokenId, tenant.Id, isAdmin: false, scopes: ["read"]));
+        await CreateMiddleware(_ => { }).InvokeAsync(context, new InMemoryTenantRepository(tenant), new InMemoryApiTokenRepository(CreateToken(tokenId, Guid.NewGuid(), tenant.Id, isAdmin: false)));
+        Assert.Null(context.Items[TenantContextConstants.CurrentTenantContextItemName]);
+    }
+
+    [Fact]
     public async Task InvokeAsync_WhenNonAdminPrincipalWithoutTenantClaim_DoesNotCreateTenantContext()
     {
         var tenants = new InMemoryTenantRepository();

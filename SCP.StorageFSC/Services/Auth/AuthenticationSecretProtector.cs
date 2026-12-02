@@ -67,14 +67,18 @@ namespace scp.filestorage.Services.Auth
         {
             var plainBytes = Encoding.UTF8.GetBytes(value);
 
-            var protectedBytes = ProtectedData.Protect(
-                plainBytes,
-                optionalEntropy: null,
-                scope: DataProtectionScope.CurrentUser);
-
-            CryptographicOperations.ZeroMemory(plainBytes);
-
-            return WindowsPrefix + Convert.ToBase64String(protectedBytes);
+            try
+            {
+                var protectedBytes = ProtectedData.Protect(
+                    plainBytes,
+                    optionalEntropy: null,
+                    scope: DataProtectionScope.CurrentUser);
+                return WindowsPrefix + Convert.ToBase64String(protectedBytes);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plainBytes);
+            }
         }
 
         [SupportedOSPlatform("windows")]

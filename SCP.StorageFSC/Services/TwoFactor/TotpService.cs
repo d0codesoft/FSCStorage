@@ -30,7 +30,11 @@ namespace scp.filestorage.Services.TwoFactor
         }
 
         public bool VerifyCode(string secret, string code)
+            => VerifyCode(secret, code, out _);
+
+        public bool VerifyCode(string secret, string code, out long timeStep)
         {
+            timeStep = 0;
             if (string.IsNullOrWhiteSpace(secret))
                 return false;
 
@@ -68,7 +72,7 @@ namespace scp.filestorage.Services.TwoFactor
 
             return totp.VerifyTotp(
                 code,
-                out _,
+                out timeStep,
                 verificationWindow);
         }
 

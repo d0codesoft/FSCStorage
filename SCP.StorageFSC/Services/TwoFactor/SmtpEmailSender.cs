@@ -31,6 +31,9 @@ namespace scp.filestorage.Services.TwoFactor
             if (string.IsNullOrWhiteSpace(_options.Host))
                 throw new InvalidOperationException("SMTP host is not configured.");
 
+            if (!_options.EnableSsl)
+                throw new InvalidOperationException("SMTP TLS is required when sending verification codes.");
+
             using var message = new MailMessage
             {
                 From = new MailAddress(_options.FromAddress, _options.FromName),

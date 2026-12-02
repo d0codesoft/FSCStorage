@@ -69,6 +69,7 @@ else
 }
 
 builder.Services.RegisterDatabase();
+builder.Services.AddTransportSecurity(builder.Configuration);
 builder.Services.AddSingleton(new LoggingLevelSwitch(LogEventLevel.Debug));
 
 // Initialize directory paths
@@ -127,6 +128,8 @@ builder.Services.AddScoped<IPasswordHashService, PasswordHashService>();
 builder.Services.AddScoped<IAuthenticationHashService, AuthenticationHashService>();
 
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
+builder.Services.Configure<SmtpEmailSenderOptions>(builder.Configuration.GetSection("Authentication:Smtp"));
+builder.Services.Configure<OneTimeCodeOptions>(builder.Configuration.GetSection("Authentication:OneTimeCode"));
 
 builder.Services.Configure<TotpOptions>(
     builder.Configuration.GetSection("Authentication:Totp"));
@@ -154,6 +157,7 @@ builder.Services.AddSingleton<IFileStorageBackgroundTaskQueue, FileStorageBackgr
 builder.Services.AddScoped<IFileStorageConsistencyService, FileStorageConsistencyService>();
 builder.Services.AddScoped<IMultipartUploadBackgroundTaskProcessor, MultipartUploadBackgroundTaskProcessor>();
 builder.Services.AddScoped<IFileStorageMultipartService, FileStorageMultipartService>();
+builder.Services.AddScoped<MultipartUploadExpirationService>();
 builder.Services.AddScoped<ISystemSettingsService, SystemSettingsService>();
 builder.Services.AddHostedService<FileStorageBackgroundService>();
 builder.Services.AddHostedService<FileStorageCleanupBackgroundService>();
@@ -166,26 +170,22 @@ builder.Services.AddOpenApi(options =>
 });
 
 builder.Services.AddApiTokenAuthentication();
+builder.Services.AddSingleton<AuthenticationRequestLimiter>();
 
 var app = builder.Build();
-var hasHttpsEndpoint = app.Configuration.GetSection("Kestrel:Endpoints:Https").Exists();
 
 await app.InitializeDatabaseAsync();
 await app.LoadSystemSettingsAsync();
 await app.InitializeAdminTokenAsync();
 
+app.UseTransportSecurity();
 app.UseApplicationRequestLogging();
 app.UseApplicationExceptionHandling();
+app.UseMiddleware<AuthenticationRequestLimitsMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
-    app.UseWebAssemblyDebugging();
     app.MapOpenApi();
-}
-
-if (hasHttpsEndpoint)
-{
-    app.UseHttpsRedirection();
 }
 
 app.UseBlazorFrameworkFiles();

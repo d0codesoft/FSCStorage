@@ -6,6 +6,8 @@ using SCP.StorageFSC.Data.Models;
 using SCP.StorageFSC.Data.Repositories;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using FscStorage.Security;
+using System.Text;
 
 namespace SCP.StorageFSC.Security
 {
@@ -33,14 +35,29 @@ namespace SCP.StorageFSC.Security
             var apiTokenRepository = scope.ServiceProvider.GetRequiredService<IApiTokenRepository>();
             var passwordHashService = scope.ServiceProvider.GetRequiredService<IPasswordHashService>();
 
-            var baseDirectory = AppContext.BaseDirectory;
+            var baseDirectory = app.Services.GetRequiredService<ApplicationPaths>().BasePath;
             var configPath = Path.Combine(baseDirectory, AdminConfigFileName);
+            var legacyConfigPath = Path.Combine(AppContext.BaseDirectory, AdminConfigFileName);
+            var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (!string.Equals(Path.GetFullPath(configPath), Path.GetFullPath(legacyConfigPath), pathComparison) &&
+                File.Exists(legacyConfigPath))
+            {
+                // Retire the old credential file outside the private data directory before continuing.
+                RejectSymbolicLink(legacyConfigPath);
+                SecretFilePermissions.ProtectFile(legacyConfigPath);
+                if (!File.Exists(configPath))
+                    File.Move(legacyConfigPath, configPath);
+                else
+                    throw new InvalidOperationException("Both legacy and storage admin.conf files exist. Remove the retired legacy file before starting.");
+            }
 
             AdminBootstrapConfig config;
             var configChanged = false;
 
             if (File.Exists(configPath))
             {
+                RejectSymbolicLink(configPath);
+                SecretFilePermissions.ProtectFile(configPath);
                 logger.LogInformation("Admin config file found: {ConfigPath}", configPath);
 
                 var json = await File.ReadAllTextAsync(configPath, cancellationToken);
@@ -89,7 +106,7 @@ namespace SCP.StorageFSC.Security
                     Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
                 });
 
-                await File.WriteAllTextAsync(configPath, json, cancellationToken);
+                await WriteAdminConfigAsync(configPath, json, cancellationToken);
 
                 logger.LogWarning("Admin config file saved: {ConfigPath}", configPath);
             }
@@ -284,6 +301,32 @@ namespace SCP.StorageFSC.Security
                 token.TokenPrefix);
 
             return app;
+        }
+
+        internal static async Task WriteAdminConfigAsync(string path, string json, CancellationToken cancellationToken)
+        {
+            var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await using (var stream = SecretFilePermissions.CreateNewFile(temporaryPath))
+                await using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+                {
+                    await writer.WriteAsync(json.AsMemory(), cancellationToken);
+                    await writer.FlushAsync(cancellationToken);
+                }
+                File.Move(temporaryPath, path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath))
+                    File.Delete(temporaryPath);
+            }
+        }
+
+        private static void RejectSymbolicLink(string path)
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("Bootstrap credential file must not be a symbolic link.");
         }
 
         private static string Normalize(string value)

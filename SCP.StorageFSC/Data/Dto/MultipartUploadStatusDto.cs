@@ -18,9 +18,11 @@ namespace scp.filestorage.Data.Dto
         public MultipartUploadStatus Status { get; set; }
         public string? FinalChecksumSha256 { get; set; }
         public string RelativePath { get; set; } = string.Empty;
+        [System.Text.Json.Serialization.JsonIgnore]
         public string PhysicalPath { get; set; } = string.Empty;
         public string? ErrorCode { get; set; }
         public string? ErrorMessage { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
         public string TempStoragePrefix { get; set; } = string.Empty;
         public DateTime CreatedAtUtc { get; set; }
         public DateTime? UpdatedAtUtc { get; set; }

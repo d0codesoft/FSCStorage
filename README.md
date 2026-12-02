@@ -11,6 +11,8 @@ FSC Storage is a simple HTTP service for storing files and deleting them by iden
 
 The service is built with ASP.NET Core and is intended to be easy to run as a small standalone file storage component. It supports tenant-aware access, API-token authentication, content deduplication, and administrative endpoints for tenant and token management.
 
+See [TLS deployment](docs/transport-security.md) and [security changes and upgrade notes](doc/security-review.md) before upgrading or deploying.
+
 ## Core Principles
 
 - **Tenant isolation**: every file belongs to a tenant and is accessed through the tenant context resolved from request headers.
@@ -46,7 +48,7 @@ By default:
 Requests are authenticated with two headers:
 
 ```http
-X-Api-Token: <plain-text-api-token>
+X-Api-Key: <plain-text-api-token>
 X-Tenant-Id: <tenant-guid>
 ```
 
@@ -59,7 +61,7 @@ Token permissions:
 - `CanDelete`: delete tenant file links.
 - `IsAdmin`: manage tenants, manage all tokens, and run administrative operations.
 
-On first startup, if no admin token exists, the service creates `admin.conf` next to the application binaries. This file contains the bootstrap administrator name and token:
+On first startup, if no admin token exists, the service creates `admin.conf` under the configured `Paths:BasePath` with access restricted to the service identity and administrators. This file contains the bootstrap administrator name and token:
 
 ```json
 {
@@ -100,7 +102,7 @@ Administration:
 
 ### Requirements
 
-- .NET SDK or Runtime compatible with `net10.0`
+- .NET 11 SDK for building, or .NET / ASP.NET Core 11 runtimes for framework-dependent deployment; see [migration notes](doc/net11-migration.md).
 - Write access to the configured `BasePath`, `DataPath`, and `LogsPath`
 
 ### Build
@@ -142,7 +144,7 @@ The Windows MSI configures a single installed `appsettings.json` during installa
 It does not install separate HTTP/HTTPS appsettings variants. Instead, the installer
 asks for one transport mode and updates the `Kestrel:Endpoints` section:
 
-- `HTTP only`: keeps only the HTTP endpoint, usually `http://0.0.0.0:5770`.
+- `Local backend for HTTPS proxy`: listens on `http://127.0.0.1:5770` behind an explicitly trusted TLS proxy. Direct plaintext client requests are rejected.
 - `HTTPS with existing PFX`: adds an HTTPS endpoint, usually `https://0.0.0.0:5771`,
   using the PFX path and password entered during installation.
 - `Generate self-signed certificate`: creates a local PFX under the installation
@@ -195,7 +197,7 @@ Create a tenant:
 ```bash
 curl -X POST "https://localhost:5001/api/admin/tenants" \
   -H "Content-Type: application/json" \
-  -H "X-Api-Token: <admin-token>" \
+  -H "X-Api-Key: <admin-token>" \
   -H "X-Tenant-Id: <admin-tenant-guid>" \
   -d "{\"name\":\"Customer A\"}"
 ```
@@ -205,7 +207,7 @@ Create a token for a tenant:
 ```bash
 curl -X POST "https://localhost:5001/api/admin/tokens" \
   -H "Content-Type: application/json" \
-  -H "X-Api-Token: <admin-token>" \
+  -H "X-Api-Key: <admin-token>" \
   -H "X-Tenant-Id: <admin-tenant-guid>" \
   -d "{\"tenantId\":2,\"name\":\"Customer A writer\",\"canRead\":true,\"canWrite\":true,\"canDelete\":true}"
 ```
@@ -214,7 +216,7 @@ Upload a file:
 
 ```bash
 curl -X POST "https://localhost:5001/api/FileStorage/upload" \
-  -H "X-Api-Token: <tenant-token>" \
+  -H "X-Api-Key: <tenant-token>" \
   -H "X-Tenant-Id: <tenant-guid>" \
   -F "file=@./document.pdf" \
   -F "category=documents" \
@@ -225,7 +227,7 @@ Download a file:
 
 ```bash
 curl -L "https://localhost:5001/api/FileStorage/<file-guid>/download" \
-  -H "X-Api-Token: <tenant-token>" \
+  -H "X-Api-Key: <tenant-token>" \
   -H "X-Tenant-Id: <tenant-guid>" \
   -o document.pdf
 ```

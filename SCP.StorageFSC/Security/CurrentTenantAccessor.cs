@@ -13,6 +13,6 @@ namespace SCP.StorageFSC.Security
             _httpContextAccessor.HttpContext?.GetCurrentTenant();
 
         public CurrentTenantContext GetRequired() =>
-            Current ?? throw new InvalidOperationException("Current tenant is not available.");
+            Current ?? throw new SCP.StorageFSC.Services.TenantAccessDeniedException("Current tenant is not available.");
     }
 }

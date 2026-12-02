@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using scp.filestorage.Common;
 using SCP.StorageFSC.Data.Repositories;
 using SCP.StorageFSC.InterfacesService;
 
@@ -71,11 +72,7 @@ namespace SCP.StorageFSC.Services
 
         private string GetFullPhysicalPath(string relativePath)
         {
-            var normalized = relativePath
-                .Replace('/', Path.DirectorySeparatorChar)
-                .Replace('\\', Path.DirectorySeparatorChar);
-
-            return Path.Combine(_options.DataPath, normalized);
+            return FileStoragePathBuilder.ResolveUnderRoot(_options.DataPath, relativePath);
         }
 
         private void TryDeleteFile(string path)

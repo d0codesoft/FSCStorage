@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Serilog;
+using FscStorage.Security;
 
 var logPath = GetLogPath();
 Log.Logger = CreateLogger(logPath);
@@ -62,6 +63,8 @@ static void ConfigureTransport(InstallerOptions options)
         throw new FileNotFoundException("App settings file was not found.", appSettingsPath);
     }
 
+    // Restrict the existing file before writing certificate passwords to it.
+    SecretFilePermissions.ProtectFile(appSettingsPath, options.ServiceAccount);
     Log.Information("Loading appsettings JSON from {AppSettingsPath}.", appSettingsPath);
     var root = JsonNode.Parse(File.ReadAllText(appSettingsPath))?.AsObject()
         ?? throw new InvalidOperationException("App settings file is empty or invalid JSON.");
@@ -69,14 +72,11 @@ static void ConfigureTransport(InstallerOptions options)
     var kestrel = EnsureObject(root, "Kestrel");
     var endpoints = EnsureObject(kestrel, "Endpoints");
 
-    if (!endpoints.ContainsKey("Http"))
+    // Plain HTTP is only a local backend for an explicitly trusted TLS reverse proxy.
+    endpoints["Http"] = new JsonObject
     {
-        Log.Information("HTTP endpoint was not found. Adding default HTTP endpoint.");
-        endpoints["Http"] = new JsonObject
-        {
-            ["Url"] = "http://0.0.0.0:5770"
-        };
-    }
+        ["Url"] = "http://127.0.0.1:5770"
+    };
 
     switch (options.Mode)
     {
@@ -178,7 +178,16 @@ static void ConfigureSelfSigned(JsonObject endpoints, InstallerOptions options)
 
     Log.Information("Generating self-signed certificate to {GeneratedPfxPath}.", options.GeneratedPfxPath);
     var pfxBytes = CreateSelfSignedCertificate(names, options.GeneratedPfxPassword);
-    File.WriteAllBytes(options.GeneratedPfxPath, pfxBytes);
+    if (File.Exists(options.GeneratedPfxPath))
+    {
+        SecretFilePermissions.ProtectFile(options.GeneratedPfxPath, options.ServiceAccount);
+        File.WriteAllBytes(options.GeneratedPfxPath, pfxBytes);
+    }
+    else
+    {
+        using var output = SecretFilePermissions.CreateNewFile(options.GeneratedPfxPath, options.ServiceAccount);
+        output.Write(pfxBytes);
+    }
 
     SetHttpsEndpoint(endpoints, options.GeneratedPfxPath, options.GeneratedPfxPassword);
 }
@@ -287,6 +296,7 @@ internal sealed class InstallerOptions
     public string? GeneratedPfxPath { get; set; }
     public string? GeneratedPfxPassword { get; set; }
     public string? DnsNames { get; set; }
+    public string? ServiceAccount { get; set; } = "LocalSystem";
 
     public static InstallerOptions Parse(string[] args)
     {
@@ -295,7 +305,7 @@ internal sealed class InstallerOptions
         for (var i = 0; i < args.Length; i++)
         {
             var name = args[i];
-            var value = i + 1 < args.Length ? args[++i] : throw new ArgumentException($"Missing value for argument '{name}'.");
+            var value = i + 1 < args.Length ? args[++i] : throw new ArgumentException("Missing installer argument value.");
 
             switch (name.ToLowerInvariant())
             {
@@ -316,7 +326,7 @@ internal sealed class InstallerOptions
                         "HTTP" => TransportMode.Http,
                         "EXISTING_PFX" => TransportMode.ExistingPfx,
                         "SELF_SIGNED" => TransportMode.SelfSigned,
-                        _ => throw new ArgumentException($"Unsupported transport mode '{value}'.")
+                        _ => throw new ArgumentException("Unsupported transport mode.")
                     };
                     break;
 
@@ -345,8 +355,12 @@ internal sealed class InstallerOptions
                     options.DnsNames = value;
                     break;
 
+                case "--service-account":
+                    options.ServiceAccount = value;
+                    break;
+
                 default:
-                    throw new ArgumentException($"Unsupported argument '{name}'.");
+                    throw new ArgumentException("Unsupported installer argument.");
             }
         }
 

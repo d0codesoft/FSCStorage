@@ -20,7 +20,7 @@
                               Variant="Variant.Flat"
                               Size="ButtonSize.Small"
                               Click="@ToggleThemeAsync"
-                              title="Toggle theme" />
+                              title="Toggle theme" aria-label="Toggle theme" />
                 <LoginDisplay />
             </RadzenStack>
         </RadzenStack>
@@ -32,6 +32,10 @@
 
     <RadzenBody class="app-body">
         <main class="content-shell">
+            @if (themeError is not null)
+            {
+                <RadzenAlert AlertStyle="AlertStyle.Warning">@themeError</RadzenAlert>
+            }
             @Body
         </main>
     </RadzenBody>
@@ -40,18 +44,34 @@
 @code {
     private bool sidebarExpanded = true;
     private bool isDarkTheme;
+    private string? themeError;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender)
             return;
 
-        isDarkTheme = await JS.InvokeAsync<bool>("fscTheme.init");
+        try
+        {
+            isDarkTheme = await JS.InvokeAsync<bool>("fscTheme.init");
+        }
+        catch (JSException)
+        {
+            themeError = "Theme preferences are unavailable. The default theme is being used.";
+        }
         StateHasChanged();
     }
 
     private async Task ToggleThemeAsync()
     {
-        isDarkTheme = await JS.InvokeAsync<bool>("fscTheme.toggle");
+        try
+        {
+            isDarkTheme = await JS.InvokeAsync<bool>("fscTheme.toggle");
+            themeError = null;
+        }
+        catch (JSException)
+        {
+            themeError = "The theme could not be changed. Please try again.";
+        }
     }
 }

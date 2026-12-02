@@ -7,6 +7,7 @@ using scp.filestorage.Services;
 using Serilog.Core;
 using Serilog.Events;
 using System.Globalization;
+using scp.filestorage.Security;
 
 namespace SCP.StorageFSC.Services
 {
@@ -95,23 +96,27 @@ namespace SCP.StorageFSC.Services
         private readonly FileTransferLimiter _transferLimiter;
         private readonly SystemSettingsRuntimeOptions _runtimeOptions;
         private readonly LoggingLevelSwitch _loggingLevelSwitch;
+        private readonly IHttpContextAccessor? _httpContextAccessor;
 
         public SystemSettingsService(
             ISystemSettingRepository repository,
             ICurrentTenantAccessor currentTenantAccessor,
             FileTransferLimiter transferLimiter,
             SystemSettingsRuntimeOptions runtimeOptions,
-            LoggingLevelSwitch loggingLevelSwitch)
+            LoggingLevelSwitch loggingLevelSwitch,
+            IHttpContextAccessor? httpContextAccessor = null)
         {
             _repository = repository;
             _currentTenantAccessor = currentTenantAccessor;
             _transferLimiter = transferLimiter;
             _runtimeOptions = runtimeOptions;
             _loggingLevelSwitch = loggingLevelSwitch;
+            _httpContextAccessor = httpContextAccessor;
         }
 
         public async Task<IReadOnlyList<SystemSettingDto>> GetAllAsync(CancellationToken cancellationToken = default)
         {
+            DemandAdministrator();
             await EnsureKnownSettingsAsync(cancellationToken);
 
             var settings = await _repository.GetAllAsync(cancellationToken);
@@ -125,6 +130,7 @@ namespace SCP.StorageFSC.Services
             string name,
             CancellationToken cancellationToken = default)
         {
+            DemandAdministrator();
             var definition = GetDefinitionOrNull(name);
             if (definition is null)
                 return null;
@@ -139,6 +145,7 @@ namespace SCP.StorageFSC.Services
             UpdateSystemSettingRequest request,
             CancellationToken cancellationToken = default)
         {
+            DemandAdministrator();
             ArgumentNullException.ThrowIfNull(request);
 
             var definition = GetDefinitionOrThrow(name);
@@ -161,6 +168,17 @@ namespace SCP.StorageFSC.Services
         public Task LoadFileTransferLimiterSettingsAsync(CancellationToken cancellationToken = default)
         {
             return ApplyRuntimeSettingsAsync(cancellationToken);
+        }
+
+        private void DemandAdministrator()
+        {
+            if (_currentTenantAccessor.Current?.IsAdmin == true)
+                return;
+            var principal = _httpContextAccessor?.HttpContext?.User;
+            if (principal?.Identity?.IsAuthenticated == true &&
+                principal.FindFirst("auth_type")?.Value == AuthType.WebApp && principal.IsInRole("Admin"))
+                return;
+            throw new UnauthorizedAccessException("Administrator access is required.");
         }
 
         private async Task EnsureKnownSettingsAsync(CancellationToken cancellationToken)

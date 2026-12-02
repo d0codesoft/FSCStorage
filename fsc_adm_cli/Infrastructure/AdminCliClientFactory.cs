@@ -8,12 +8,23 @@ namespace fsc_adm_cli.Infrastructure
         {
             var serviceUrl = CliArgReader.GetValue(args, "--service-url")
                 ?? Environment.GetEnvironmentVariable("FSC_SERVICE_URL")
-                ?? "https://localhost:5770";
+                ?? "https://localhost:5771";
 
             var adminConfPath = ResolveAdminConfPath(CliArgReader.GetValue(args, "--admin-conf"));
-            var adminConf = await AdminConfReader.ReadAsync(adminConfPath, cancellationToken).ConfigureAwait(false);
+            var environmentLogin = Environment.GetEnvironmentVariable("FSC_ADMIN_LOGIN");
+            var environmentPassword = Environment.GetEnvironmentVariable("FSC_ADMIN_PASSWORD");
+            var adminConf = !File.Exists(adminConfPath) && !string.IsNullOrWhiteSpace(environmentLogin) && !string.IsNullOrWhiteSpace(environmentPassword)
+                ? new AdminConfModel(null, null)
+                : await AdminConfReader.ReadAsync(adminConfPath, cancellationToken).ConfigureAwait(false);
 
-            return new FscAdminApiClient(serviceUrl, adminConf.Key);
+            var login = environmentLogin ?? adminConf.Name;
+            var password = environmentPassword ?? adminConf.Password;
+            if (string.IsNullOrWhiteSpace(password))
+                password = await SecretConsoleInput.ReadAsync("Admin password: ", cancellationToken).ConfigureAwait(false);
+
+            return new FscAdminApiClient(serviceUrl, adminConf.Key ?? string.Empty, login, password,
+                token => SecretConsoleInput.ReadTwoFactorCodeAsync(token),
+                CliArgReader.HasFlag(args, "--use-recovery-code"));
         }
 
         private static string ResolveAdminConfPath(string? explicitPath)
@@ -29,7 +40,7 @@ namespace fsc_adm_cli.Infrastructure
             {
                 Path.Combine(Environment.CurrentDirectory, "admin.conf"),
                 Path.Combine(AppContext.BaseDirectory, "admin.conf"),
-                Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "bin", "Debug", "net10.0", "admin.conf"))
+                Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "bin", "Debug", "net11.0", "admin.conf"))
             };
 
             return candidates.FirstOrDefault(File.Exists) ?? candidates[0];

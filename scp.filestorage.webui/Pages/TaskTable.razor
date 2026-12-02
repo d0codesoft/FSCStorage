@@ -9,12 +9,11 @@
 }
 else
 {
-    <RadzenDataGrid Data="@Tasks" TItem="BackgroundTaskViewModel" AllowPaging="true" PageSize="10" AllowSorting="true" class="app-grid">
+    <RadzenDataGrid Data="@Tasks" TItem="BackgroundTaskViewModel" AllowPaging="true" PageSize="10" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple" class="app-grid">
         <Columns>
-            <RadzenDataGridColumn TItem="BackgroundTaskViewModel" Title="Task" Property="TaskId">
+            <RadzenDataGridColumn TItem="BackgroundTaskViewModel" Title="Task" Property="Descr">
                 <Template Context="task">
-                    <div class="primary-cell">@task.TaskId</div>
-                    <div class="secondary-cell">@task.Descr</div>
+                    <div class="primary-cell">@GetTaskDescription(task)</div>
                 </Template>
             </RadzenDataGridColumn>
             <RadzenDataGridColumn TItem="BackgroundTaskViewModel" Title="Type" Property="TypeName" />
@@ -26,9 +25,9 @@ else
             <RadzenDataGridColumn TItem="BackgroundTaskViewModel" Title="Queued UTC" Property="QueuedAtUtc">
                 <Template Context="task">@FormatUtc(task.QueuedAtUtc)</Template>
             </RadzenDataGridColumn>
-            <RadzenDataGridColumn TItem="BackgroundTaskViewModel" Filterable="false" Sortable="false" TextAlign="TextAlign.Right" Width="112px">
+            <RadzenDataGridColumn TItem="BackgroundTaskViewModel" Filterable="false" Sortable="false" TextAlign="TextAlign.Right" Width="64px">
                 <Template Context="task">
-                    <RadzenButton Text="Open" Icon="open_in_new" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => OnSelect.InvokeAsync(task.TaskId))" />
+                    <RadzenButton title="Open" aria-label="Open" Icon="open_in_new" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => OnSelect.InvokeAsync(task.TaskId))" />
                 </Template>
             </RadzenDataGridColumn>
         </Columns>
@@ -41,6 +40,18 @@ else
 
     [Parameter]
     public EventCallback<Guid> OnSelect { get; set; }
+
+    public static string GetTaskDescription(BackgroundTaskViewModel task)
+    {
+        return task.Type switch
+        {
+            0 => "Merge multipart upload",
+            1 => "Check file storage database consistency",
+            2 => "Cleanup deleted tenant files",
+            3 => "Update tenant storage usage",
+            _ => "Background task"
+        };
+    }
 
     private static string FormatUtc(DateTime value)
     {

@@ -261,6 +261,76 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        public Task<bool> RecordPasswordFailureAsync(Guid id, string securityStamp, int maxFailedAttempts, DateTime lockedUntilUtc, CancellationToken cancellationToken = default)
+        {
+            const string sql = """
+                UPDATE users
+                SET failed_login_count = failed_login_count + 1,
+                    last_failed_login_utc = @UtcNow,
+                    is_locked = CASE WHEN failed_login_count + 1 >= @MaxFailedAttempts THEN 1 ELSE is_locked END,
+                    locked_until_utc = CASE WHEN failed_login_count + 1 >= @MaxFailedAttempts THEN @LockedUntilUtc ELSE locked_until_utc END,
+                    updated_utc = @UtcNow, row_version = @RowVersion
+                WHERE id = @Id AND security_stamp = @SecurityStamp AND is_active = 1
+                  AND (is_locked = 0 OR locked_until_utc <= @UtcNow);
+                """;
+            return ExecuteAuthenticationUpdateAsync(sql, new { Id = id, SecurityStamp = securityStamp, MaxFailedAttempts = maxFailedAttempts, LockedUntilUtc = lockedUntilUtc, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, cancellationToken);
+        }
+
+        public Task<bool> RecordAuthenticationSuccessAsync(Guid id, string securityStamp, bool completeLogin, bool twoFactorUsed, string? ipAddress, CancellationToken cancellationToken = default)
+        {
+            const string sql = """
+                UPDATE users
+                SET failed_login_count = 0, last_failed_login_utc = NULL,
+                    is_locked = 0, locked_until_utc = NULL,
+                    last_login_utc = CASE WHEN @CompleteLogin = 1 THEN @UtcNow ELSE last_login_utc END,
+                    last_login_ip_address = CASE WHEN @CompleteLogin = 1 THEN @IpAddress ELSE last_login_ip_address END,
+                    two_factor_last_used_utc = CASE WHEN @TwoFactorUsed = 1 THEN @UtcNow ELSE two_factor_last_used_utc END,
+                    updated_utc = @UtcNow, row_version = @RowVersion
+                WHERE id = @Id AND security_stamp = @SecurityStamp AND is_active = 1
+                  AND (is_locked = 0 OR locked_until_utc <= @UtcNow)
+                  AND (@CompleteLogin = 0 OR (must_change_password = 0 AND (password_expires_utc IS NULL OR password_expires_utc > @UtcNow)));
+                """;
+            return ExecuteAuthenticationUpdateAsync(sql, new { Id = id, SecurityStamp = securityStamp, CompleteLogin = completeLogin ? 1 : 0, TwoFactorUsed = twoFactorUsed ? 1 : 0, IpAddress = ipAddress, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, cancellationToken);
+        }
+
+        private async Task<bool> ExecuteAuthenticationUpdateAsync(string sql, object parameters, CancellationToken cancellationToken)
+        {
+            try
+            {
+                using var connection = _connectionFactory.CreateConnection();
+                return await connection.ExecuteAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken)) > 0;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (DataException ex) { throw new RepositoryException("Failed to update authentication state due to data mapping error.", ex); }
+            catch (SqliteException ex) { throw new RepositoryException("Failed to update authentication state due to database error.", ex); }
+        }
+
+        public Task<bool> TryChangePasswordAsync(Guid id, string securityStamp, string passwordHash, string newSecurityStamp, CancellationToken cancellationToken = default)
+        {
+            const string sql = """
+                UPDATE users
+                SET password_hash = @PasswordHash, password_changed_utc = @UtcNow,
+                    must_change_password = 0, security_stamp = @NewSecurityStamp,
+                    updated_utc = @UtcNow, row_version = @RowVersion
+                WHERE id = @Id AND security_stamp = @SecurityStamp AND is_active = 1
+                  AND (is_locked = 0 OR locked_until_utc <= @UtcNow);
+                """;
+            return ExecuteAuthenticationUpdateAsync(sql, new { Id = id, SecurityStamp = securityStamp, PasswordHash = passwordHash, NewSecurityStamp = newSecurityStamp, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, cancellationToken);
+        }
+
+        public Task<bool> TrySetLockStateAsync(Guid id, string securityStamp, bool locked, DateTime? lockedUntilUtc, string newSecurityStamp, CancellationToken cancellationToken = default)
+        {
+            const string sql = """
+                UPDATE users
+                SET is_locked = @Locked, locked_until_utc = @LockedUntilUtc,
+                    failed_login_count = CASE WHEN @Locked = 0 THEN 0 ELSE failed_login_count END,
+                    last_failed_login_utc = CASE WHEN @Locked = 0 THEN NULL ELSE last_failed_login_utc END,
+                    security_stamp = @NewSecurityStamp, updated_utc = @UtcNow, row_version = @RowVersion
+                WHERE id = @Id AND security_stamp = @SecurityStamp AND is_active = 1;
+                """;
+            return ExecuteAuthenticationUpdateAsync(sql, new { Id = id, SecurityStamp = securityStamp, Locked = locked ? 1 : 0, LockedUntilUtc = lockedUntilUtc, NewSecurityStamp = newSecurityStamp, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, cancellationToken);
+        }
+
         private async Task<User?> QuerySingleAsync(
             string sql,
             object parameters,

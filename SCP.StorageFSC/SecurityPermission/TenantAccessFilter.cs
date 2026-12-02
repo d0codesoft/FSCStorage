@@ -30,6 +30,20 @@ namespace SCP.StorageFSC.SecurityPermission
 
             if (authType == AuthType.WebApp)
             {
+                var isAdmin = user?.IsInRole("Admin") == true;
+                var allowed = user?.Identity?.IsAuthenticated == true &&
+                    _options.AccessMode is TenantAccessMode.Authenticated or TenantAccessMode.AdminOnly or TenantAccessMode.AdminOrSameTenant &&
+                    (_options.AccessMode == TenantAccessMode.Authenticated || isAdmin) &&
+                    (_options.RequiredPermission != TenantPermission.Admin || isAdmin);
+                if (!allowed)
+                {
+                    context.Result = new ObjectResult(ApiErrorResponse.Create(context.HttpContext, "AccessDenied", "Insufficient permissions."))
+                    {
+                        StatusCode = StatusCodes.Status403Forbidden
+                    };
+                    return;
+                }
+
                 await next();
                 return;
             }

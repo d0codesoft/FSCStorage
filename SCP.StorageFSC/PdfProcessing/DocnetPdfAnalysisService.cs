@@ -1,7 +1,6 @@
 using Docnet.Core;
 using Docnet.Core.Models;
-using PdfSharpCore.Drawing;
-using PdfSharpCore.Pdf;
+using SkiaSharp;
 using scp.filestorage.PdfProcessing.Data;
 using scp.filestorage.PdfProcessing.Interfaces;
 using System.Text.RegularExpressions;
@@ -30,9 +29,7 @@ namespace scp.filestorage.PdfProcessing
             await PdfiumLock.WaitAsync(cancellationToken);
             try
             {
-                var pdfBytes = await File.ReadAllBytesAsync(pdfPath, cancellationToken);
-
-                using var docReader = DocLib.Instance.GetDocReader(pdfBytes, new PageDimensions(1, 1));
+                using var docReader = DocLib.Instance.GetDocReader(pdfPath, new PageDimensions(1.0));
                 int pageCount = docReader.GetPageCount();
 
                 var pages = new List<PdfPageAnalysisResult>(pageCount);
@@ -41,7 +38,7 @@ namespace scp.filestorage.PdfProcessing
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    var page = AnalyzePageInternal(pdfBytes, pageIndex, options);
+                    var page = AnalyzePageInternal(pdfPath, pageIndex, options);
                     pages.Add(page);
                 }
 
@@ -102,10 +99,9 @@ namespace scp.filestorage.PdfProcessing
             await PdfiumLock.WaitAsync(cancellationToken);
             try
             {
-                var pdfBytes = await File.ReadAllBytesAsync(inputPdfPath, cancellationToken);
-                using var outPdf = new PdfDocument();
-
-                using var pageSizeReader = DocLib.Instance.GetDocReader(pdfBytes, new PageDimensions(1, 1));
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPdfPath))!);
+                using var outPdf = SKDocument.CreatePdf(outputPdfPath)
+                    ?? throw new InvalidOperationException("Failed to create output PDF.");
 
                 for (int pageIndex = 0; pageIndex < analysis.PageCount; pageIndex++)
                 {
@@ -131,7 +127,7 @@ namespace scp.filestorage.PdfProcessing
                         };
 
                         var raster = RenderPageToRaster(
-                            pdfBytes,
+                            inputPdfPath,
                             pageIndex,
                             pageInfo.WidthPoints,
                             pageInfo.HeightPoints,
@@ -147,7 +143,7 @@ namespace scp.filestorage.PdfProcessing
                     }
 
                     var pageRaster = RenderPageToRaster(
-                        pdfBytes,
+                        inputPdfPath,
                         pageIndex,
                         pageInfo.WidthPoints,
                         pageInfo.HeightPoints,
@@ -161,8 +157,7 @@ namespace scp.filestorage.PdfProcessing
                     AddJpegPage(outPdf, transformed);
                 }
 
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPdfPath))!);
-                outPdf.Save(outputPdfPath);
+                outPdf.Close();
             }
             finally
             {
@@ -182,11 +177,11 @@ namespace scp.filestorage.PdfProcessing
         }
 
         private static PdfPageAnalysisResult AnalyzePageInternal(
-            byte[] pdfBytes,
+            string pdfPath,
             int pageIndex,
             PdfAnalysisOptions options)
         {
-            using var pageMetaReader = DocLib.Instance.GetDocReader(pdfBytes, new PageDimensions(1, 1));
+            using var pageMetaReader = DocLib.Instance.GetDocReader(pdfPath, new PageDimensions(1.0));
             using var pageReader = pageMetaReader.GetPageReader(pageIndex);
 
             int widthPoints = pageReader.GetPageWidth();
@@ -200,9 +195,11 @@ namespace scp.filestorage.PdfProcessing
 
             int renderWidth = PointsToPixels(widthPoints, options.AnalysisDpi);
             int renderHeight = PointsToPixels(heightPoints, options.AnalysisDpi);
+            ValidateRasterDimensions(renderWidth, renderHeight);
 
-            using var imageDocReader = DocLib.Instance.GetDocReader(pdfBytes, new PageDimensions(renderWidth, renderHeight));
+            using var imageDocReader = DocLib.Instance.GetDocReader(pdfPath, new PageDimensions(options.AnalysisDpi / 72d));
             using var imagePageReader = imageDocReader.GetPageReader(pageIndex);
+            ValidateRasterDimensions(imagePageReader.GetPageWidth(), imagePageReader.GetPageHeight());
 
             var rawBytes = imagePageReader.GetImage(default(RenderFlags));
 
@@ -250,7 +247,7 @@ namespace scp.filestorage.PdfProcessing
         }
 
         private static RasterPageImage RenderPageToRaster(
-            byte[] pdfBytes,
+            string pdfPath,
             int pageIndex,
             int pageWidthPoints,
             int pageHeightPoints,
@@ -258,12 +255,14 @@ namespace scp.filestorage.PdfProcessing
         {
             int pixelWidth = PointsToPixels(pageWidthPoints, targetDpi);
             int pixelHeight = PointsToPixels(pageHeightPoints, targetDpi);
+            ValidateRasterDimensions(pixelWidth, pixelHeight);
 
             using var docReader = DocLib.Instance.GetDocReader(
-                pdfBytes,
-                new PageDimensions(pixelWidth, pixelHeight));
+                pdfPath,
+                new PageDimensions(targetDpi / 72d));
 
             using var pageReader = docReader.GetPageReader(pageIndex);
+            ValidateRasterDimensions(pageReader.GetPageWidth(), pageReader.GetPageHeight());
 
             // Docnet умеет сразу grayscale-рендер через RenderFlags.Grayscale,
             // но здесь держим обработку централизованно в image service.
@@ -322,21 +321,28 @@ namespace scp.filestorage.PdfProcessing
             return (inkCoverage, visualComplexity);
         }
 
-        private static void AddJpegPage(PdfDocument pdf, ProcessedImageResult processed)
+        private static void AddJpegPage(SKDocument pdf, ProcessedImageResult processed)
         {
-            var page = pdf.AddPage();
-            page.Width = processed.PageWidthPoints;
-            page.Height = processed.PageHeightPoints;
-
-            using var image = XImage.FromStream(() => new MemoryStream(processed.JpegBytes));
-            using var gfx = XGraphics.FromPdfPage(page);
-
-            gfx.DrawImage(image, 0, 0, page.Width, page.Height);
+            var canvas = pdf.BeginPage(processed.PageWidthPoints, processed.PageHeightPoints);
+            using var image = SKImage.FromEncodedData(processed.JpegBytes)
+                ?? throw new InvalidOperationException("Invalid JPEG page image.");
+            canvas.DrawImage(image, new SKRect(0, 0, processed.PageWidthPoints, processed.PageHeightPoints),
+                new SKSamplingOptions(SKFilterMode.Linear));
+            pdf.EndPage();
         }
 
         private static int PointsToPixels(int points, int dpi)
         {
-            return Math.Max(1, (int)Math.Round(points / 72d * dpi));
+            var pixels = Math.Round(points / 72d * dpi);
+            if (points <= 0 || dpi <= 0 || pixels < 1 || pixels > int.MaxValue)
+                throw new InvalidDataException("Invalid PDF raster dimensions.");
+            return (int)pixels;
+        }
+
+        private static void ValidateRasterDimensions(int width, int height)
+        {
+            if (width <= 0 || height <= 0 || (long)width * height > 32L * 1024 * 1024)
+                throw new InvalidDataException("PDF page exceeds the raster size limit.");
         }
 
         private static void ValidateInputFile(string path)

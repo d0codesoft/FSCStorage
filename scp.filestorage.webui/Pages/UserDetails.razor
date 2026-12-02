@@ -14,19 +14,19 @@
         <p>Edit profile data, two-factor authentication, and security state.</p>
     </div>
     <div class="button-row">
-        <RadzenButton Text="Back" Icon="arrow_back" Click="@BackToUsers" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
-        <RadzenButton Text="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
+        <RadzenButton title="Back" aria-label="Back" Icon="arrow_back" Click="@BackToUsers" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
+        <RadzenButton title="Refresh" aria-label="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
         @if (user is not null && !string.IsNullOrWhiteSpace(user.Email) && !user.EmailConfirmed)
         {
-            <RadzenButton Text="Verify email" Icon="mark_email_read" Click="@OpenEmailVerification" Disabled="@isBusy" ButtonStyle="ButtonStyle.Info" />
+            <RadzenButton title="Verify email" aria-label="Verify email" Icon="mark_email_read" Click="@OpenEmailVerification" Disabled="@isBusy" ButtonStyle="ButtonStyle.Info" />
         }
         @if (user is not null && currentUser?.UserId == user.UserId)
         {
-            <RadzenButton Text="Change password" Icon="lock" Click="@ChangePasswordAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Info" />
+            <RadzenButton title="Change password" aria-label="Change password" Icon="lock" Click="@ChangePasswordAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Info" />
         }
         @if (user is not null && currentUser?.UserId != user.UserId)
         {
-            <RadzenButton Text="Delete" Icon="delete" Click="@DeleteUserAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Danger" />
+            <RadzenButton title="Delete" aria-label="Delete" Icon="delete" Click="@DeleteUserAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Danger" />
         }
     </div>
 </div>
@@ -176,12 +176,20 @@ else if (user is not null)
         if (user is null)
             return;
 
-        var confirmed = await JS.InvokeAsync<bool>(
-            "confirm",
-            $"Delete user '{user.UserName}' with all linked tenants and API keys? Physical files will be removed by a separate maintenance task.");
+        try
+        {
+            var confirmed = await JS.InvokeAsync<bool>(
+                "confirm",
+                $"Delete user '{user.UserName}' with all linked tenants and API keys? Physical files will be removed by a separate maintenance task.");
 
-        if (!confirmed)
+            if (!confirmed)
+                return;
+        }
+        catch (JSException)
+        {
+            errorMessage = "Confirmation is unavailable. Nothing was deleted.";
             return;
+        }
 
         isBusy = true;
         errorMessage = null;

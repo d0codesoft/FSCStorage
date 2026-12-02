@@ -53,7 +53,7 @@
             <RadzenButton ButtonType="ButtonType.Submit" Text="@SubmitText" Icon="login" Disabled="@isSubmitting" ButtonStyle="ButtonStyle.Primary" />
             @if (RequiresTwoFactor)
             {
-                <RadzenButton Text="Back" Icon="arrow_back" Disabled="@isSubmitting" ButtonStyle="ButtonStyle.Light" Click="@ResetTwoFactor" />
+                <RadzenButton title="Back" aria-label="Back" Icon="arrow_back" Disabled="@isSubmitting" ButtonStyle="ButtonStyle.Light" Click="@ResetTwoFactor" />
             }
         </RadzenStack>
     </EditForm>

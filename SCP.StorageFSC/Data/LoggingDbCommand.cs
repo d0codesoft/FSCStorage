@@ -207,25 +207,11 @@ namespace SCP.StorageFSC.Data
 
                 builder.Append(parameter.ParameterName);
                 builder.Append('=');
-                builder.Append(FormatParameterValue(parameter.Value));
+                builder.Append("[redacted]");
             }
 
             builder.Append(']');
             return builder.ToString();
-        }
-
-        private static string FormatParameterValue(object? value)
-        {
-            return value switch
-            {
-                null or DBNull => "null",
-                byte[] bytes => $"byte[{bytes.Length}]",
-                string text when text.Length > 256 => $"\"{text[..256]}...\"",
-                string text => $"\"{text}\"",
-                DateTime dateTime => dateTime.ToString("O"),
-                DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O"),
-                _ => Convert.ToString(value) ?? string.Empty
-            };
         }
 
         private static DbConnection Unwrap(LoggingDbConnection connection)

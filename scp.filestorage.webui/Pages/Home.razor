@@ -9,7 +9,7 @@
         <h1>Storage statistics</h1>
         <p>Disk usage, file volume, largest files, and tenant distribution.</p>
     </div>
-    <RadzenButton Text="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isLoading" ButtonStyle="ButtonStyle.Primary" />
+    <RadzenButton title="Refresh" aria-label="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isLoading" ButtonStyle="ButtonStyle.Primary" />
 </div>
 
 @if (!string.IsNullOrWhiteSpace(errorMessage))
@@ -69,18 +69,16 @@ else if (statistics is not null)
 
     <section class="data-section">
         <h2>Largest files</h2>
-        <RadzenDataGrid Data="@statistics.LargestFiles" TItem="LargestFileViewModel" AllowPaging="true" PageSize="10" AllowSorting="true" class="app-grid">
+        <RadzenDataGrid Data="@statistics.LargestFiles" TItem="LargestFileViewModel" AllowPaging="true" PageSize="10" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple" class="app-grid">
             <Columns>
                 <RadzenDataGridColumn TItem="LargestFileViewModel" Title="File" Sortable="true" Property="FileName">
                     <Template Context="file">
                         <div class="primary-cell">@file.FileName</div>
-                        <div class="secondary-cell">@file.FileGuid</div>
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="LargestFileViewModel" Title="Tenant" Sortable="true" Property="TenantName">
                     <Template Context="file">
                         <div class="primary-cell">@file.TenantName</div>
-                        <div class="secondary-cell">@file.TenantGuid</div>
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="LargestFileViewModel" Title="Size" Property="FileSize" TextAlign="TextAlign.Right">
@@ -95,12 +93,11 @@ else if (statistics is not null)
 
     <section class="data-section">
         <h2>Tenant usage</h2>
-        <RadzenDataGrid Data="@statistics.Tenants" TItem="TenantStorageStatisticsViewModel" AllowPaging="true" PageSize="10" AllowSorting="true" class="app-grid">
+        <RadzenDataGrid Data="@statistics.Tenants" TItem="TenantStorageStatisticsViewModel" AllowPaging="true" PageSize="10" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple" class="app-grid">
             <Columns>
                 <RadzenDataGridColumn TItem="TenantStorageStatisticsViewModel" Title="Tenant" Property="TenantName">
                     <Template Context="tenant">
                         <div class="primary-cell">@tenant.TenantName</div>
-                        <div class="secondary-cell">@tenant.TenantGuid</div>
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="TenantStorageStatisticsViewModel" Title="Status" Property="IsActive">

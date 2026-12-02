@@ -7,6 +7,8 @@ namespace scp.filestorage.Data.Models
     /// </summary>
     public sealed class UserLoginChallenge : EntityBase
     {
+        public string? SecurityStamp { get; set; }
+
         /// <summary>
         /// Identifier of the user who owns this pending login challenge.
         /// </summary>

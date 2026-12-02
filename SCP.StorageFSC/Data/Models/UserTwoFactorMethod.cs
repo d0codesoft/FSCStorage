@@ -7,6 +7,8 @@ namespace scp.filestorage.Data.Models
     /// </summary>
     public sealed class UserTwoFactorMethod : EntityBase
     {
+        public long? LastUsedTimeStep { get; set; }
+
         /// <summary>
         /// Identifier of the user who owns this two-factor authentication method.
         /// </summary>

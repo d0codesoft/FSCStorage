@@ -920,6 +920,18 @@ public sealed class TenantStorageServiceTests
     {
         private readonly List<User> _items = [];
 
+        public Task<bool> TryChangePasswordAsync(Guid id, string securityStamp, string passwordHash, string newSecurityStamp, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> TrySetLockStateAsync(Guid id, string securityStamp, bool locked, DateTime? lockedUntilUtc, string newSecurityStamp, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> RecordPasswordFailureAsync(Guid id, string securityStamp, int maxFailedAttempts, DateTime lockedUntilUtc, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> RecordAuthenticationSuccessAsync(Guid id, string securityStamp, bool completeLogin, bool twoFactorUsed, string? ipAddress, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
         public Task<bool> InsertAsync(User user, CancellationToken cancellationToken = default)
         {
             _items.Add(user);
@@ -1169,6 +1181,18 @@ public sealed class TenantStorageServiceTests
     private sealed class InMemoryUserTwoFactorMethodRepository : IUserTwoFactorMethodRepository
     {
         private readonly List<UserTwoFactorMethod> _items = [];
+
+        public Task<bool> TryConfirmAuthenticatorAsync(Guid userId, string securityStamp, Guid methodId, Guid methodRowVersion, long timeStep, string newSecurityStamp, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> TryDisableForUserAsync(Guid userId, string securityStamp, string newSecurityStamp, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> TryUseTimeStepAsync(Guid id, string secretEncrypted, long timeStep, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<bool> RecordFailedAttemptAsync(Guid id, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
 
         public Task<bool> InsertAsync(UserTwoFactorMethod method, CancellationToken cancellationToken = default)
         {

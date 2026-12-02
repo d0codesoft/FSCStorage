@@ -32,6 +32,7 @@
 		<Property Id="CHANGE_CONFIG" Value="0" Secure="yes" />
 		<Property Id="UPGRADE_ACTION" Value="UPGRADE" Secure="yes" />
 		<Property Id="TRANSPORT_MODE" Value="HTTP" Secure="yes" />
+		<Property Id="ConfigureTransport" Hidden="yes" />
 		<Property Id="EXISTING_PFX_PATH" Secure="yes" />
 		<Property Id="EXISTING_PFX_PASSWORD" Secure="yes" Hidden="yes" />
 		<Property Id="SELF_SIGNED_DNS_NAMES" Value="localhost" Secure="yes" />
@@ -89,20 +90,8 @@
 
 		<SetProperty
 			Id="ConfigureTransport"
-			Value="&quot;[#InstallerToolExe]&quot; -i &quot;[INSTALLFOLDER].&quot; -m &quot;[TRANSPORT_MODE]&quot; -x &quot;[EXISTING_PFX_PATH]&quot; -xp &quot;[EXISTING_PFX_PASSWORD]&quot; -gp &quot;[SELF_SIGNED_PFX_PASSWORD]&quot; -n &quot;[SELF_SIGNED_DNS_NAMES]&quot;"
+			Value="&quot;[#InstallerToolExe]&quot; -i &quot;[INSTALLFOLDER].&quot; -m &quot;[TRANSPORT_MODE]&quot; -x &quot;[EXISTING_PFX_PATH]&quot; -xp &quot;[EXISTING_PFX_PASSWORD]&quot; -gp &quot;[SELF_SIGNED_PFX_PASSWORD]&quot; -n &quot;[SELF_SIGNED_DNS_NAMES]&quot; --service-account &quot;[SERVICEACCOUNT]&quot;"
 			Before="ConfigureTransport"
-			Sequence="execute" />
-
-		<SetProperty
-			Id="BackupAppSettings"
-			Value="&quot;[SystemFolder]cmd.exe&quot; /d /c if exist &quot;[INSTALLFOLDER]appsettings.json&quot; copy /y &quot;[INSTALLFOLDER]appsettings.json&quot; &quot;[TempFolder]FSCStorage.appsettings.backup.json&quot; &gt;NUL"
-			Before="BackupAppSettings"
-			Sequence="execute" />
-
-		<SetProperty
-			Id="RestoreAppSettings"
-			Value="&quot;[SystemFolder]cmd.exe&quot; /d /c if exist &quot;[TempFolder]FSCStorage.appsettings.backup.json&quot; copy /y &quot;[TempFolder]FSCStorage.appsettings.backup.json&quot; &quot;[INSTALLFOLDER]appsettings.json&quot; &gt;NUL"
-			Before="RestoreAppSettings"
 			Sequence="execute" />
 
 		<SetProperty
@@ -119,23 +108,6 @@
 
 		<CustomAction
 		  Id="ConfigureTransport"
-		  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
-		  DllEntry="WixSilentExec"
-		  Execute="deferred"
-		  Impersonate="no"
-		  Return="check"
-		  HideTarget="yes" />
-
-		<CustomAction
-		  Id="BackupAppSettings"
-		  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
-		  DllEntry="WixSilentExec"
-		  Execute="immediate"
-		  Return="check"
-		  HideTarget="yes" />
-
-		<CustomAction
-		  Id="RestoreAppSettings"
 		  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
 		  DllEntry="WixSilentExec"
 		  Execute="deferred"
@@ -161,9 +133,7 @@
 		  HideTarget="yes" />
 
 		<InstallExecuteSequence>
-			<Custom Action="BackupAppSettings" Before="RemoveExistingProducts" Condition="WIX_UPGRADE_DETECTED AND NOT Installed" />
 			<Custom Action="CleanUpgradeBinaries" Before="InstallFiles" Condition="WIX_UPGRADE_DETECTED AND NOT Installed AND UPGRADE_ACTION=&quot;UPGRADE&quot;" />
-			<Custom Action="RestoreAppSettings" After="InstallFiles" Condition="WIX_UPGRADE_DETECTED AND NOT Installed" />
 			<Custom Action="ConfigureTransport" After="InstallFiles" Condition="(NOT Installed AND NOT WIX_UPGRADE_DETECTED) OR CHANGE_CONFIG=&quot;1&quot;" />
 		</InstallExecuteSequence>
 

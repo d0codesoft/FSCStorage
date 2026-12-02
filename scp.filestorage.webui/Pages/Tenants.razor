@@ -4,7 +4,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
-<PageTitle>Instance</PageTitle>
+<PageTitle>Tenants · FSC Storage</PageTitle>
 
 <div class="page-heading">
     <div>
@@ -12,10 +12,10 @@
         <p>@(isAdmin ? "Browse, open, edit, and remove storage instances." : "Browse only the instances linked to your current user.")</p>
     </div>
     <div class="button-row">
-        <RadzenButton Text="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
+        <RadzenButton title="Refresh" aria-label="Refresh tenants" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
         @if (isAdmin)
         {
-            <RadzenButton Text="Add Instance" Icon="add_business" Click="@BeginCreateTenant" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
+            <RadzenButton title="Add tenant" aria-label="Add tenant" Icon="add_business" Click="@BeginCreateTenant" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
         }
     </div>
 </div>
@@ -40,7 +40,7 @@
         <RadzenCard class="details-panel">
             <div class="details-header">
                 <h2>@(editingTenantId.HasValue ? "Edit Instance" : "New Instance")</h2>
-                <RadzenButton Text="Close" Icon="close" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@CancelEdit" Disabled="@isBusy" />
+                <RadzenButton title="Close editor" aria-label="Close editor" Icon="close" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@CancelEdit" Disabled="@isBusy" />
             </div>
 
             <TenantEditorForm Model="@tenantEditor"
@@ -55,18 +55,21 @@
 }
 
 <section class="data-section">
+    <div class="list-toolbar">
+        <label class="search-box"><RadzenIcon Icon="search" /><input type="search" placeholder="Find a tenant or owner…" aria-label="Search tenants" @bind="search" @bind:event="oninput" /></label>
+        <span class="list-count">@VisibleTenants.Count / @(tenants?.Count ?? 0) tenants</span>
+    </div>
     @if (isBusy && tenants is null)
     {
         <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
     }
-    else if (tenants?.Count > 0)
+    else if (VisibleTenants.Count > 0)
     {
-        <RadzenDataGrid Data="@tenants" TItem="TenantViewModel" AllowPaging="true" PageSize="10" AllowSorting="true" class="app-grid">
+        <RadzenDataGrid Data="@VisibleTenants" TItem="TenantViewModel" AllowPaging="true" PageSize="10" ShowPagingSummary="true" AllowSorting="true" class="app-grid">
             <Columns>
                 <RadzenDataGridColumn TItem="TenantViewModel" Title="Tenant" Property="Name">
                     <Template Context="tenant">
                         <div class="primary-cell">@tenant.Name</div>
-                        <div class="secondary-cell">@tenant.TenantGuid</div>
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="TenantViewModel" Title="Status" Property="IsActive">
@@ -85,14 +88,14 @@
                         </Template>
                     </RadzenDataGridColumn>
                 }
-                <RadzenDataGridColumn TItem="TenantViewModel" Filterable="false" Sortable="false" TextAlign="TextAlign.Right" Width="240px">
+                <RadzenDataGridColumn TItem="TenantViewModel" Title="Actions" Filterable="false" Sortable="false" TextAlign="TextAlign.Right" Width="160px">
                     <Template Context="tenant">
                         <div class="button-row">
-                            <RadzenButton Text="Open" Icon="open_in_new" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => OpenTenant(tenant.Id))" />
+                            <RadzenButton title="Open tenant" aria-label="Open tenant" Icon="open_in_new" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => OpenTenant(tenant.Id))" />
                             @if (isAdmin)
                             {
-                                <RadzenButton Text="Edit" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => BeginEditTenant(tenant))" />
-                                <RadzenButton Text="Delete" Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@(() => DeleteTenantAsync(tenant))" />
+                                <RadzenButton title="Edit tenant" aria-label="Edit tenant" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => BeginEditTenant(tenant))" />
+                                <RadzenButton title="Delete tenant" aria-label="Delete tenant" Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@(() => DeleteTenantAsync(tenant))" />
                             }
                         </div>
                     </Template>
@@ -104,7 +107,7 @@
     {
         <RadzenCard class="empty-panel">
             <RadzenIcon Icon="apartment" />
-            <span>No tenants available.</span>
+            <span>@(string.IsNullOrWhiteSpace(search) ? "No tenants available." : "No tenants match your search.")</span>
         </RadzenCard>
     }
 </section>
@@ -114,6 +117,12 @@
     private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 
     private IReadOnlyList<TenantViewModel>? tenants;
+    private string search = string.Empty;
+    private IReadOnlyList<TenantViewModel> VisibleTenants => (tenants ?? [])
+        .Where(tenant => string.IsNullOrWhiteSpace(search) ||
+            tenant.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            (tenant.UserName?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (tenant.UserEmail?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)).ToArray();
     private IReadOnlyList<UserManagementViewModel> users = [];
     private readonly TenantEditorModel tenantEditor = new();
     private Guid? editingTenantId;
@@ -230,8 +239,16 @@
 
     private async Task DeleteTenantAsync(TenantViewModel tenant)
     {
-        if (!await JS.InvokeAsync<bool>("confirm", $"Delete tenant '{tenant.Name}'?"))
+        try
+        {
+            if (!await JS.InvokeAsync<bool>("confirm", $"Delete tenant '{tenant.Name}'?"))
+                return;
+        }
+        catch (JSException)
+        {
+            errorMessage = "Confirmation is unavailable. Nothing was deleted.";
             return;
+        }
 
         isBusy = true;
         errorMessage = null;

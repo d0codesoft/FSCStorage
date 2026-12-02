@@ -38,6 +38,7 @@ namespace scp.filestorage.Services.Auth
         string GenerateSecret();
 
         bool VerifyCode(string secret, string code);
+        bool VerifyCode(string secret, string code, out long timeStep);
 
         string CreateOtpAuthUri(string issuer, string accountName, string secret);
     }

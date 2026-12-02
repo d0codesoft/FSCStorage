@@ -1,4 +1,5 @@
 using fsc_adm_cli.Infrastructure;
+using Fsc.Client;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -10,24 +11,38 @@ namespace fsc_adm_cli.Services
     public sealed class FscAdminApiClient : IAsyncDisposable, IDisposable
     {
         private readonly HttpClient _httpClient;
-        private readonly string _adminApiToken;
+        private readonly string? _login;
+        private readonly string? _password;
+        private readonly Func<CancellationToken, Task<string>>? _twoFactorCodeProvider;
+        private readonly bool _useRecoveryCode;
         private readonly string _name_api_token = "X-Api-Key";
         private bool _hasAdminSession;
 
-        public FscAdminApiClient(string serviceUrl, string apiToken)
+        public FscAdminApiClient(string serviceUrl, string apiToken, string? login = null, string? password = null,
+            Func<CancellationToken, Task<string>>? twoFactorCodeProvider = null, bool useRecoveryCode = false)
+            : this(serviceUrl, apiToken, login, password, twoFactorCodeProvider, useRecoveryCode, null)
         {
-            _adminApiToken = apiToken;
-            var handler = new HttpClientHandler
-            {
-                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
-                AutomaticDecompression = DecompressionMethods.Deflate | DecompressionMethods.GZip,
-                CookieContainer = new CookieContainer(),
-                UseCookies = true
-            };
+        }
 
-            _httpClient = new HttpClient(handler)
+        internal FscAdminApiClient(string serviceUrl, string apiToken, string? login, string? password,
+            Func<CancellationToken, Task<string>>? twoFactorCodeProvider, bool useRecoveryCode, HttpMessageHandler? messageHandler)
+        {
+            var serviceUri = ClientTransportSecurity.GetServiceUri(serviceUrl);
+            _login = login;
+            _password = password;
+            _twoFactorCodeProvider = twoFactorCodeProvider;
+            _useRecoveryCode = useRecoveryCode;
+            if (messageHandler is null)
             {
-                BaseAddress = new Uri(EnsureTrailingSlash(serviceUrl)),
+                var handler = ClientTransportSecurity.CreateHandler();
+                handler.CookieContainer = new CookieContainer();
+                handler.UseCookies = true;
+                messageHandler = handler;
+            }
+
+            _httpClient = new HttpClient(messageHandler)
+            {
+                BaseAddress = serviceUri,
                 Timeout = TimeSpan.FromMinutes(10)
             };
 
@@ -256,11 +271,6 @@ namespace fsc_adm_cli.Services
             return new InvalidOperationException($"{message}. HTTP {(int)statusCode} {statusCode}. Response: {body}");
         }
 
-        private static string EnsureTrailingSlash(string value)
-        {
-            return value.EndsWith("/", StringComparison.Ordinal) ? value : value + "/";
-        }
-
         private HttpRequestMessage CreateRequest(HttpMethod method, string path, string apiToken)
         {
             var request = new HttpRequestMessage(method, path);
@@ -295,15 +305,54 @@ namespace fsc_adm_cli.Services
             if (_hasAdminSession)
                 return;
 
+            if (string.IsNullOrWhiteSpace(_login) || string.IsNullOrWhiteSpace(_password))
+                throw new InvalidOperationException("Admin login and password are required. Configure admin.conf or FSC_ADMIN_LOGIN and FSC_ADMIN_PASSWORD.");
+
             using var response = await _httpClient.PostAsJsonAsync(
                 "auth/login",
-                new { apiToken = _adminApiToken },
+                new { login = _login, password = _password },
                 JsonOptions.Default,
                 cancellationToken).ConfigureAwait(false);
 
-            await ReadRequiredJsonAsync<AuthMeResponse>(response, "Failed to sign in to admin session", cancellationToken).ConfigureAwait(false);
+            var session = await ReadAuthenticationResponseAsync(response, cancellationToken).ConfigureAwait(false);
+            if (session.RequiresTwoFactor)
+            {
+                if (string.IsNullOrWhiteSpace(session.ChallengeToken) || _twoFactorCodeProvider is null)
+                    throw new InvalidOperationException("Admin two-factor verification is required. Supply a verification code through the secure prompt or FSC_ADMIN_TWO_FACTOR_CODE.");
+
+                var code = await _twoFactorCodeProvider(cancellationToken).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(code))
+                    throw new InvalidOperationException("Admin two-factor verification code is required.");
+                using var verification = await _httpClient.PostAsJsonAsync(
+                    _useRecoveryCode ? "auth/recovery-code" : "auth/two-factor",
+                    new { challengeToken = session.ChallengeToken, code },
+                    JsonOptions.Default,
+                    cancellationToken).ConfigureAwait(false);
+                session = await ReadAuthenticationResponseAsync(verification, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (!session.IsAdmin || session.RequiresTwoFactor)
+                throw new InvalidOperationException("An authenticated administrator account is required.");
             _hasAdminSession = true;
         }
+
+        private static async Task<AuthSessionResponse> ReadAuthenticationResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        {
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Admin sign-in failed. HTTP {(int)response.StatusCode}. Check login credentials or the verification code.");
+
+            try
+            {
+                return await response.Content.ReadFromJsonAsync<AuthSessionResponse>(JsonOptions.Default, cancellationToken).ConfigureAwait(false)
+                    ?? throw new InvalidOperationException("The service returned an empty authentication response.");
+            }
+            catch (JsonException)
+            {
+                throw new InvalidOperationException("The service returned an invalid authentication response.");
+            }
+        }
+
+        private sealed record AuthSessionResponse(bool IsAdmin, bool RequiresTwoFactor, string? ChallengeToken);
 
         public void Dispose()
         {

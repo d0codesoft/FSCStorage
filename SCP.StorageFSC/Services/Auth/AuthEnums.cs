@@ -39,6 +39,7 @@ namespace scp.filestorage.Services.Auth
         UserNotFound = 1,
         UserInactive = 2,
         MethodAlreadyExists = 3,
-        InvalidCode = 4
+        InvalidCode = 4,
+        SecurityStateChanged = 5
     }
 }

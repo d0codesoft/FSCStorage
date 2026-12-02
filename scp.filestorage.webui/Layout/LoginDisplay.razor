@@ -6,7 +6,7 @@
         <RadzenStack Orientation="Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="0.5rem" class="login-display">
             <RadzenIcon Icon="admin_panel_settings" />
             <span class="login-name">@context.User.Identity?.Name</span>
-            <RadzenButton Text="Sign out" Icon="logout" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@BeginLogOut" />
+            <RadzenButton title="Sign out" aria-label="Sign out" Icon="logout" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@BeginLogOut" />
         </RadzenStack>
     </Authorized>
     <NotAuthorized>

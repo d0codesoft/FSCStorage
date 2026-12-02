@@ -72,13 +72,17 @@ namespace scp.filestorage.Services
             var backgroundTaskRepository = scope.ServiceProvider.GetRequiredService<IBackgroundTaskRepository>();
             var multipartUploadSessionRepository = scope.ServiceProvider.GetRequiredService<IMultipartUploadSessionRepository>();
 
+            var expirationService = scope.ServiceProvider.GetRequiredService<MultipartUploadExpirationService>();
+            var allTemporaryFilesReclaimed = await expirationService.ExpireAsync(nowUtc, cancellationToken);
+
             var deletedTasks = await backgroundTaskRepository.DeleteCompletedOlderThanAsync(
                 completedTaskCutoffUtc,
                 cancellationToken);
 
-            var deletedMultipartSessions = await multipartUploadSessionRepository.DeleteTerminalOlderThanAsync(
-                multipartSessionCutoffUtc,
-                cancellationToken);
+            // Retain rows for another pass if a locked file or an unsafe path prevented cleanup.
+            var deletedMultipartSessions = allTemporaryFilesReclaimed
+                ? await multipartUploadSessionRepository.DeleteTerminalOlderThanAsync(multipartSessionCutoffUtc, cancellationToken)
+                : 0;
 
             _logger.LogInformation(
                 "File storage cleanup completed. DeletedTasks={DeletedTasks}, DeletedMultipartSessions={DeletedMultipartSessions}, CompletedTaskCutoffUtc={CompletedTaskCutoffUtc:O}, MultipartSessionCutoffUtc={MultipartSessionCutoffUtc:O}",

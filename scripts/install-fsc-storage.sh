@@ -57,7 +57,7 @@ install_packages() {
         git \
         python3
 
-    if ! command -v dotnet >/dev/null 2>&1 || ! dotnet --list-sdks | grep -Eq '^10\.'; then
+    if ! command -v dotnet >/dev/null 2>&1 || ! dotnet --list-sdks | grep -Eq '^11\.'; then
         log "Installing Microsoft package repository for Ubuntu ${UBUNTU_VERSION_ID}."
         local packages_deb="/tmp/packages-microsoft-prod.deb"
 
@@ -68,11 +68,11 @@ install_packages() {
         rm -f "$packages_deb"
 
         apt-get update
-        apt-get install -y --no-install-recommends dotnet-sdk-10.0
+        apt-get install -y --no-install-recommends dotnet-sdk-11.0
     fi
 
     command -v dotnet >/dev/null 2>&1 || fail "dotnet was not installed."
-    dotnet --list-sdks | grep -Eq '^10\.' || fail ".NET 10 SDK was not installed."
+    dotnet --list-sdks | grep -Eq '^11\.' || fail ".NET 11 SDK was not installed."
 }
 
 read_root_path() {

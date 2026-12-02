@@ -10,9 +10,9 @@
         <p>Current and completed storage jobs with execution results.</p>
     </div>
     <div class="button-row">
-        <RadzenButton Text="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isLoading" ButtonStyle="ButtonStyle.Light" />
-        <RadzenButton Text="Check files" Icon="playlist_add_check" Click="@QueueConsistencyCheckAsync" Disabled="@isLoading" ButtonStyle="ButtonStyle.Primary" />
-        <RadzenButton Text="Cleanup deleted tenants" Icon="cleaning_services" Click="@QueueDeletedTenantCleanupAsync" Disabled="@isLoading" ButtonStyle="ButtonStyle.Warning" />
+        <RadzenButton title="Refresh" aria-label="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isLoading" ButtonStyle="ButtonStyle.Light" />
+        <RadzenButton title="Check files" aria-label="Check files" Icon="playlist_add_check" Click="@QueueConsistencyCheckAsync" Disabled="@isLoading" ButtonStyle="ButtonStyle.Primary" />
+        <RadzenButton title="Cleanup deleted tenants" aria-label="Cleanup deleted tenants" Icon="cleaning_services" Click="@QueueDeletedTenantCleanupAsync" Disabled="@isLoading" ButtonStyle="ButtonStyle.Warning" />
     </div>
 </div>
 
@@ -52,19 +52,15 @@
     <RadzenCard class="details-panel">
         <div class="details-header">
             <h2>Task result</h2>
-            <RadzenButton Icon="close" Text="Close" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => selectedTask = null)" />
+            <RadzenButton Icon="close" title="Close" aria-label="Close" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => selectedTask = null)" />
         </div>
         <dl class="details-grid">
-            <dt>Task ID</dt>
-            <dd>@selectedTask.TaskId</dd>
             <dt>Type</dt>
             <dd>@selectedTask.TypeName</dd>
             <dt>Status</dt>
             <dd>@selectedTask.StatusName</dd>
             <dt>Description</dt>
-            <dd>@selectedTask.Descr</dd>
-            <dt>Tenant ID</dt>
-            <dd>@(selectedTask.TenantId?.ToString() ?? "-")</dd>
+            <dd>@TaskTable.GetTaskDescription(selectedTask)</dd>
             <dt>Queued UTC</dt>
             <dd>@FormatUtc(selectedTask.QueuedAtUtc)</dd>
             <dt>Started UTC</dt>
@@ -73,16 +69,19 @@
             <dd>@FormatUtc(selectedTask.CompletedAtUtc)</dd>
             <dt>Failed UTC</dt>
             <dd>@FormatUtc(selectedTask.FailedAtUtc)</dd>
-            <dt>Value ID</dt>
-            <dd>@(selectedTask.ValueId?.ToString() ?? "-")</dd>
         </dl>
 
         <h3>Result</h3>
-        <pre class="task-output">@(selectedTask.ResultSummary ?? selectedTask.ErrorMessage ?? "No result has been recorded.")</pre>
+        <pre class="task-output">@ReadableResult(selectedTask.ResultSummary ?? selectedTask.ErrorMessage ?? "No result has been recorded.")</pre>
     </RadzenCard>
 }
 
 @code {
+    private static string ReadableResult(string value) => System.Text.RegularExpressions.Regex.Replace(
+        value, @"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b[0-9a-f]{32}\b", "",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)
+        .Replace("  ", " ").Trim();
+
     private IReadOnlyList<BackgroundTaskViewModel>? activeTasks;
     private IReadOnlyList<BackgroundTaskViewModel>? completedTasks;
     private BackgroundTaskViewModel? selectedTask;

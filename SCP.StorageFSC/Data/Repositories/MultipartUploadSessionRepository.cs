@@ -241,8 +241,8 @@ namespace scp.filestorage.Data.Repositories
         {
             const string sql = SelectBaseSql + """
                 
-                WHERE expires_at_utc IS NOT NULL
-                  AND expires_at_utc <= @UtcNow
+                WHERE ((expires_at_utc IS NOT NULL AND expires_at_utc <= @UtcNow)
+                    OR (expires_at_utc IS NULL AND created_utc <= @LegacyCutoffUtc))
                   AND status IN (@Created, @Uploading, @Completing)
                 ORDER BY expires_at_utc;
                 """;
@@ -256,6 +256,7 @@ namespace scp.filestorage.Data.Repositories
                     new
                     {
                         UtcNow = utcNow,
+                        LegacyCutoffUtc = utcNow.AddHours(-24),
                         Created = (short)MultipartUploadStatus.Created,
                         Uploading = (short)MultipartUploadStatus.Uploading,
                         Completing = (short)MultipartUploadStatus.Completing

@@ -41,6 +41,8 @@ namespace scp.filestorage.Services.Auth
     /// </summary>
     public sealed class LoginResult
     {
+        public string SecurityStamp { get; init; } = string.Empty;
+
         public AuthLoginStatus Status { get; init; }
 
         public Guid? UserId { get; init; }
@@ -95,6 +97,8 @@ namespace scp.filestorage.Services.Auth
     /// </summary>
     public sealed class VerifyTwoFactorResult
     {
+        public string SecurityStamp { get; init; } = string.Empty;
+
         public TwoFactorVerifyStatus Status { get; init; }
 
         public Guid? UserId { get; init; }

@@ -1,4 +1,5 @@
 using scp_fs_cli.Infrastructure;
+using Fsc.Client;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -18,17 +19,13 @@ namespace scp_fs_cli.Services
 
         public FscFileStorageClient(ClientConfig config)
         {
+            var serviceUri = ClientTransportSecurity.GetServiceUri(config.ServiceUrl);
             Config = config;
-
-            var handler = new HttpClientHandler
-            {
-                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
-                AutomaticDecompression = DecompressionMethods.Deflate | DecompressionMethods.GZip
-            };
+            var handler = ClientTransportSecurity.CreateHandler();
 
             _httpClient = new HttpClient(handler)
             {
-                BaseAddress = new Uri(EnsureTrailingSlash(config.ServiceUrl)),
+                BaseAddress = serviceUri,
                 Timeout = Timeout.InfiniteTimeSpan
             };
 
@@ -178,9 +175,5 @@ namespace scp_fs_cli.Services
                 ?? throw new InvalidOperationException($"{message}. Server returned invalid response.");
         }
 
-        private static string EnsureTrailingSlash(string value)
-        {
-            return value.EndsWith("/", StringComparison.Ordinal) ? value : value + "/";
-        }
     }
 }

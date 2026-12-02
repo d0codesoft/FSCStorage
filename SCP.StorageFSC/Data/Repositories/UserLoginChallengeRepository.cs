@@ -75,6 +75,7 @@ namespace scp.filestorage.Data.Repositories
             const string sql = SelectSql + """
 
                 WHERE user_id = @UserId
+                  AND status = 0
                   AND completed_utc IS NULL
                   AND expires_utc > @UtcNow
                 ORDER BY created_utc DESC;
@@ -170,6 +171,26 @@ namespace scp.filestorage.Data.Repositories
             }
         }
 
+        public async Task<bool> RecordFailedAttemptAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            const string sql = """
+                UPDATE user_login_challenges
+                SET failed_attempt_count = failed_attempt_count + 1,
+                    status = CASE WHEN failed_attempt_count + 1 >= max_failed_attempt_count THEN 4 ELSE 0 END,
+                    updated_utc = @UtcNow,
+                    row_version = @RowVersion
+                WHERE id = @Id AND status = 0 AND completed_utc IS NULL AND expires_utc > @UtcNow;
+                """;
+            try
+            {
+                using var connection = _connectionFactory.CreateConnection();
+                return await connection.ExecuteAsync(new CommandDefinition(sql, new { Id = id, UtcNow = DateTime.UtcNow, RowVersion = Guid.NewGuid() }, cancellationToken: cancellationToken)) > 0;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (DataException ex) { throw new RepositoryException("Failed to record login challenge attempt due to data mapping error.", ex); }
+            catch (SqliteException ex) { throw new RepositoryException("Failed to record login challenge attempt due to database error.", ex); }
+        }
+
         private async Task<UserLoginChallenge?> QuerySingleAsync(
             string sql,
             object parameters,
@@ -204,14 +225,20 @@ namespace scp.filestorage.Data.Repositories
             challenge.Id,
             challenge.UserId,
             challenge.ChallengeTokenHash,
+            challenge.SecurityStamp,
             MethodType = (int)challenge.MethodType,
+            challenge.TwoFactorChallengeId,
+            Status = (int)challenge.Status,
+            challenge.FailedAttemptCount,
+            challenge.MaxFailedAttemptCount,
             challenge.ExpiresUtc,
             challenge.CompletedUtc,
             challenge.IpAddress,
             challenge.UserAgent,
             challenge.CreatedUtc,
             challenge.UpdatedUtc,
-            challenge.RowVersion
+            challenge.RowVersion,
+            UtcNow = DateTime.UtcNow
         };
 
         private const string SelectSql = """
@@ -219,7 +246,12 @@ namespace scp.filestorage.Data.Repositories
                 id AS Id,
                 user_id AS UserId,
                 challenge_token_hash AS ChallengeTokenHash,
+                security_stamp AS SecurityStamp,
                 method_type AS MethodType,
+                two_factor_challenge_id AS TwoFactorChallengeId,
+                status AS Status,
+                failed_attempt_count AS FailedAttemptCount,
+                max_failed_attempt_count AS MaxFailedAttemptCount,
                 expires_utc AS ExpiresUtc,
                 completed_utc AS CompletedUtc,
                 ip_address AS IpAddress,
@@ -236,7 +268,12 @@ namespace scp.filestorage.Data.Repositories
                 id,
                 user_id,
                 challenge_token_hash,
+                security_stamp,
                 method_type,
+                two_factor_challenge_id,
+                status,
+                failed_attempt_count,
+                max_failed_attempt_count,
                 expires_utc,
                 completed_utc,
                 ip_address,
@@ -250,7 +287,12 @@ namespace scp.filestorage.Data.Repositories
                 @Id,
                 @UserId,
                 @ChallengeTokenHash,
+                @SecurityStamp,
                 @MethodType,
+                @TwoFactorChallengeId,
+                @Status,
+                @FailedAttemptCount,
+                @MaxFailedAttemptCount,
                 @ExpiresUtc,
                 @CompletedUtc,
                 @IpAddress,
@@ -266,13 +308,21 @@ namespace scp.filestorage.Data.Repositories
             SET
                 challenge_token_hash = @ChallengeTokenHash,
                 method_type = @MethodType,
+                two_factor_challenge_id = @TwoFactorChallengeId,
+                status = @Status,
+                failed_attempt_count = @FailedAttemptCount,
+                max_failed_attempt_count = @MaxFailedAttemptCount,
                 expires_utc = @ExpiresUtc,
                 completed_utc = @CompletedUtc,
                 ip_address = @IpAddress,
                 user_agent = @UserAgent,
                 updated_utc = @UpdatedUtc,
                 row_version = @RowVersion
-            WHERE id = @Id;
+            WHERE id = @Id
+              AND status = 0
+              AND completed_utc IS NULL
+              AND failed_attempt_count <= @FailedAttemptCount
+              AND (@Status <> 1 OR expires_utc > @UtcNow);
             """;
     }
 }

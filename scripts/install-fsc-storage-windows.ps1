@@ -15,7 +15,7 @@ param(
     [string] $LogsPath = "C:\ProgramData\fsc-storage\logs",
     [string] $DataPath = "C:\ProgramData\fsc-storage\data",
 
-    [string] $Url = "http://0.0.0.0:5000",
+    [string] $Url = "http://127.0.0.1:5770",
     [string] $DotNetPath,
 
     [switch] $StartService
@@ -51,7 +51,7 @@ function Show-Usage {
     Write-Host "  -BasePath      Metadata/database directory."
     Write-Host "  -LogsPath      Log directory."
     Write-Host "  -DataPath      File data directory."
-    Write-Host "  -Url           ASP.NET Core listen URL. Default: http://0.0.0.0:5000"
+    Write-Host "  -Url           ASP.NET Core listen URL. Default: http://127.0.0.1:5770 (requires a trusted HTTPS proxy)."
     Write-Host "  -StartService  Start the service after installation."
     Write-Host ""
     Write-Host "Examples:"

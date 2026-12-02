@@ -12,8 +12,8 @@
         <p>Create, edit, block, and remove users. Tenants and API keys are managed under the owning user.</p>
     </div>
     <div class="button-row">
-        <RadzenButton Text="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
-        <RadzenButton Text="Add user" Icon="person_add" Click="@BeginCreateUser" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
+        <RadzenButton title="Refresh" aria-label="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
+        <RadzenButton title="Add user" aria-label="Add user" Icon="person_add" Click="@BeginCreateUser" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
     </div>
 </div>
 
@@ -37,7 +37,7 @@
         <RadzenCard class="details-panel">
             <div class="details-header">
                 <h2>@(editingUserId.HasValue ? "Edit user" : "New user")</h2>
-                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelUserEdit">Close</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelUserEdit" title="Close" aria-label="Close"><RadzenIcon Icon="close" aria-hidden="true" /></button>
             </div>
 
             <EditForm Model="@userEditor" OnValidSubmit="@SaveUserAsync">
@@ -68,8 +68,8 @@
                 </div>
 
                 <div class="button-row">
-                    <button type="submit" class="btn btn-primary" disabled="@isBusy">Save user</button>
-                    <button type="button" class="btn btn-outline-secondary" @onclick="CancelUserEdit" disabled="@isBusy">Cancel</button>
+                    <button type="submit" class="btn btn-primary" disabled="@isBusy" title="Save user" aria-label="Save user"><RadzenIcon Icon="save" aria-hidden="true" /></button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CancelUserEdit" disabled="@isBusy" title="Cancel" aria-label="Cancel"><RadzenIcon Icon="close" aria-hidden="true" /></button>
                 </div>
             </EditForm>
         </RadzenCard>
@@ -82,7 +82,7 @@
         <RadzenCard class="details-panel">
             <div class="details-header">
                 <h2>New tenant for @selectedUserName</h2>
-                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelTenantEdit">Close</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelTenantEdit" title="Close" aria-label="Close"><RadzenIcon Icon="close" aria-hidden="true" /></button>
             </div>
 
             <EditForm Model="@tenantEditor" OnValidSubmit="@SaveTenantAsync">
@@ -100,8 +100,8 @@
                 </div>
 
                 <div class="button-row">
-                    <button type="submit" class="btn btn-primary" disabled="@isBusy">Create tenant</button>
-                    <button type="button" class="btn btn-outline-secondary" @onclick="CancelTenantEdit" disabled="@isBusy">Cancel</button>
+                    <button type="submit" class="btn btn-primary" disabled="@isBusy" title="Create tenant" aria-label="Create tenant"><RadzenIcon Icon="add_business" aria-hidden="true" /></button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CancelTenantEdit" disabled="@isBusy" title="Cancel" aria-label="Cancel"><RadzenIcon Icon="close" aria-hidden="true" /></button>
                 </div>
             </EditForm>
         </RadzenCard>
@@ -114,7 +114,7 @@
         <RadzenCard class="details-panel">
             <div class="details-header">
                 <h2>New API key for @selectedUserName</h2>
-                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelTokenEdit">Close</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelTokenEdit" title="Close" aria-label="Close"><RadzenIcon Icon="close" aria-hidden="true" /></button>
             </div>
 
             <EditForm Model="@tokenEditor" OnValidSubmit="@SaveTokenAsync">
@@ -154,8 +154,8 @@
                 </div>
 
                 <div class="button-row">
-                    <button type="submit" class="btn btn-primary" disabled="@isBusy">Create API key</button>
-                    <button type="button" class="btn btn-outline-secondary" @onclick="CancelTokenEdit" disabled="@isBusy">Cancel</button>
+                    <button type="submit" class="btn btn-primary" disabled="@isBusy" title="Create API key" aria-label="Create API key"><RadzenIcon Icon="vpn_key" aria-hidden="true" /></button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CancelTokenEdit" disabled="@isBusy" title="Cancel" aria-label="Cancel"><RadzenIcon Icon="close" aria-hidden="true" /></button>
                 </div>
             </EditForm>
         </RadzenCard>
@@ -191,15 +191,13 @@
                             <div class="secondary-cell">@user.Email</div>
                         </div>
                         <div class="button-row">
-                            <RadzenButton Text="Edit" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => OpenUserDetails(user.UserId))" />
-                            <RadzenButton Text="Add tenant" Icon="add_business" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => BeginCreateTenant(user))" />
-                            <RadzenButton Text="Add API key" Icon="vpn_key" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => BeginCreateToken(user))" Disabled="@(user.Tenants.Count == 0)" />
-                            <RadzenButton Text="@(user.IsLocked ? "Unblock" : "Block")" Icon="@(user.IsLocked ? "lock_open" : "lock")" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Warning" Click="@(() => ToggleBlockUserAsync(user))" />
-                            <RadzenButton Text="Delete" Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@(() => DeleteUserAsync(user))" />
+                            <RadzenButton title="Edit" aria-label="Edit" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => OpenUserDetails(user.UserId))" />
+                            <RadzenButton title="Add tenant" aria-label="Add tenant" Icon="add_business" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => BeginCreateTenant(user))" />
+                            <RadzenButton title="Add API key" aria-label="Add API key" Icon="vpn_key" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => BeginCreateToken(user))" Disabled="@(user.Tenants.Count == 0)" />
+                            <RadzenButton title="@(user.IsLocked ? "Unblock" : "Block")" aria-label="@(user.IsLocked ? "Unblock" : "Block")" Icon="@(user.IsLocked ? "lock_open" : "lock")" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Warning" Click="@(() => ToggleBlockUserAsync(user))" />
+                            <RadzenButton title="Delete" aria-label="Delete" Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@(() => DeleteUserAsync(user))" />
                         </div>
                     </div>
-
-                    <div class="secondary-cell">User ID: @user.UserId</div>
                     <div class="secondary-cell">Status: @(user.IsActive ? "Active" : "Disabled") / @(user.IsLocked ? "Blocked" : "Unblocked")</div>
                     <div class="secondary-cell">Role: @(user.IsAdmin ? "Administrator" : "User")</div>
 
@@ -211,7 +209,6 @@
                             {
                                 <li>
                                     <a href="@($"/tenants/{tenant.Id}")">@tenant.Name</a>
-                                    <div class="secondary-cell">@tenant.TenantGuid</div>
                                 </li>
                             }
                         </ul>
@@ -516,12 +513,20 @@
 
     private async Task DeleteUserAsync(UserManagementViewModel user)
     {
-        var confirmed = await JS.InvokeAsync<bool>(
-            "confirm",
-            $"Delete user '{user.UserName}' with all linked tenants and API keys? Physical files will be removed by a separate maintenance task.");
+        try
+        {
+            var confirmed = await JS.InvokeAsync<bool>(
+                "confirm",
+                $"Delete user '{user.UserName}' with all linked tenants and API keys? Physical files will be removed by a separate maintenance task.");
 
-        if (!confirmed)
+            if (!confirmed)
+                return;
+        }
+        catch (JSException)
+        {
+            errorMessage = "Confirmation is unavailable. Nothing was deleted.";
             return;
+        }
 
         isBusy = true;
         errorMessage = null;

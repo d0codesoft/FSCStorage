@@ -6,11 +6,14 @@ using scp.filestorage.InterfacesService;
 using SCP.StorageFSC;
 using SCP.StorageFSC.Services;
 using System.Security.Cryptography;
+using SCP.StorageFSC.InterfacesService;
+using SCP.StorageFSC.SecurityPermission;
 
 namespace scp.filestorage.Services
 {
     public sealed class FileStorageMultipartService : IFileStorageMultipartService
     {
+        private readonly ITenantAuthorizationService _authorizationService;
         private readonly IMultipartUploadSessionRepository _sessionRepository;
         private readonly IMultipartUploadPartRepository _partRepository;
         private readonly IFileStorageBackgroundTaskQueue _backgroundTaskQueue;
@@ -26,8 +29,10 @@ namespace scp.filestorage.Services
             FileTransferLimiter transferLimiter,
             SystemSettingsRuntimeOptions runtimeOptions,
             ApplicationPaths applicationPaths,
-            ILogger<FileStorageMultipartService> logger)
+            ILogger<FileStorageMultipartService> logger,
+            ITenantAuthorizationService authorizationService)
         {
+            _authorizationService = authorizationService;
             _sessionRepository = sessionRepository;
             _partRepository = partRepository;
             _backgroundTaskQueue = backgroundTaskQueue;
@@ -41,6 +46,9 @@ namespace scp.filestorage.Services
             InitMultipartUploadRequestDto request,
             CancellationToken cancellationToken = default)
         {
+            _authorizationService.DemandPermission(TenantPermission.Write);
+            await _authorizationService.DemandAdminOrSameTenantAsync(request.TenantId, cancellationToken);
+
             if (string.IsNullOrWhiteSpace(request.FileName))
                 throw new ArgumentException("FileName is required.", nameof(request.FileName));
 
@@ -59,11 +67,21 @@ namespace scp.filestorage.Services
                 throw new ArgumentException("TenantId is required.", nameof(request.TenantId));
 
             var nowUtc = DateTime.UtcNow;
-            var uploadId = Guid.NewGuid();
-            var originalFileName = Path.GetFileName(request.FileName);
+            var uploadId = Guid.CreateVersion7();
+            if (request.ExpiresAtUtc.HasValue &&
+                (request.ExpiresAtUtc.Value.Kind != DateTimeKind.Utc || request.ExpiresAtUtc.Value <= nowUtc ||
+                 request.ExpiresAtUtc.Value > nowUtc.AddDays(7)))
+                throw new ArgumentException("ExpiresAtUtc must be a future UTC timestamp within 7 days.", nameof(request.ExpiresAtUtc));
+            if (!string.IsNullOrWhiteSpace(request.ExpectedChecksumSha256) &&
+                (request.ExpectedChecksumSha256.Length != 64 || !request.ExpectedChecksumSha256.All(Uri.IsHexDigit)))
+                throw new ArgumentException("ExpectedChecksumSha256 must contain 64 hexadecimal characters.", nameof(request.ExpectedChecksumSha256));
+            var originalFileName = FileStoragePathBuilder.NormalizeFileName(request.FileName);
             var normalizedFileName = Path.GetFileNameWithoutExtension(originalFileName).Trim();
             var extension = Path.GetExtension(originalFileName);
-            var totalParts = checked((int)Math.Ceiling((double)request.FileSize / request.PartSize));
+            var partCount = 1 + (request.FileSize - 1) / request.PartSize;
+            if (partCount > 10_000)
+                throw new ArgumentException("Multipart uploads are limited to 10000 parts.", nameof(request.FileSize));
+            var totalParts = (int)partCount;
             var tempStoragePrefix = BuildTempStoragePrefix(request.TenantId, uploadId);
 
             var session = new MultipartUploadSession
@@ -88,7 +106,7 @@ namespace scp.filestorage.Services
                 TempStorageBucket = null,
                 TempStoragePrefix = tempStoragePrefix,
                 CompletedAtUtc = null,
-                ExpiresAtUtc = request.ExpiresAtUtc,
+                ExpiresAtUtc = request.ExpiresAtUtc ?? nowUtc.AddHours(24),
                 StoredFileId = null
             };
 
@@ -126,9 +144,12 @@ namespace scp.filestorage.Services
             if (request.ContentLength <= 0)
                 throw new ArgumentException("ContentLength must be greater than 0.", nameof(request.ContentLength));
 
+            _authorizationService.DemandPermission(TenantPermission.Write);
+            using var sessionLock = await MultipartUploadSynchronization.AcquireAsync(request.UploadId, cancellationToken);
             var session = await _sessionRepository.GetByUploadIdAsync(request.UploadId, cancellationToken)
                           ?? throw new FileNotFoundException($"Multipart session not found for UploadId={request.UploadId}");
 
+            await _authorizationService.DemandAdminOrSameTenantAsync(session.TenantId, cancellationToken);
             EnsureSessionCanAcceptParts(session);
 
             if (request.PartNumber < 1 || request.PartNumber > session.TotalParts)
@@ -153,52 +174,48 @@ namespace scp.filestorage.Services
             var partPath = GetFullPathFromStorageKey(storageKey);
             var offset = (long)(request.PartNumber - 1) * session.PartSize;
 
-            string? checksum = null;
             var uploadedAtUtc = DateTime.UtcNow;
             await using var slot = await _transferLimiter.AcquireUploadSlotAsync(cancellationToken);
-
-            await using (var output = new FileStream(
-                             partPath,
-                             FileMode.Create,
-                             FileAccess.Write,
-                             FileShare.None,
-                             bufferSize: 128 * 1024,
-                             useAsync: true))
+            var stagingPath = partPath + $".{Guid.NewGuid():N}.tmp";
+            string checksum;
+            try
             {
-                using var sha256 = SHA256.Create();
-                var buffer = new byte[128 * 1024];
-                long written = 0;
-
-                while (true)
+                await using (var output = new FileStream(
+                    stagingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                    bufferSize: 128 * 1024, useAsync: true))
                 {
-                    var read = await request.Content.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
-                    if (read == 0)
-                        break;
+                    using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    var buffer = new byte[128 * 1024];
+                    long written = 0;
+                    while (true)
+                    {
+                        // Read at most one byte beyond the boundary, then reject before writing it.
+                        var readSize = (int)Math.Min(buffer.Length, expectedPartSize - written >= buffer.Length ? buffer.Length : expectedPartSize - written + 1);
+                        var read = await request.Content.ReadAsync(buffer.AsMemory(0, readSize), cancellationToken);
+                        if (read == 0)
+                            break;
+                        if (read > expectedPartSize - written)
+                            throw new InvalidOperationException("Part stream exceeds its declared length.");
 
-                    await _transferLimiter.WaitUploadSpeedAsync(read, cancellationToken);
-                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                    sha256.TransformBlock(buffer, 0, read, null, 0);
-                    written += read;
+                        await _transferLimiter.WaitUploadSpeedAsync(read, cancellationToken);
+                        await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                        sha256.AppendData(buffer, 0, read);
+                        written += read;
+                    }
+                    if (written != expectedPartSize)
+                        throw new InvalidOperationException("Part stream length does not match its declared length.");
+                    checksum = Convert.ToHexString(sha256.GetHashAndReset());
                 }
 
-                sha256.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                if (!string.IsNullOrWhiteSpace(request.PartChecksumSha256) &&
+                    !string.Equals(checksum, request.PartChecksumSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"Checksum mismatch for part {request.PartNumber}.");
 
-                if (written != request.ContentLength)
-                {
-                    output.Close();
-                    File.Delete(partPath);
-                    throw new InvalidOperationException(
-                        $"Part stream length mismatch. Expected {request.ContentLength}, actual {written}.");
-                }
-
-                checksum = Convert.ToHexString(sha256.Hash!);
+                File.Move(stagingPath, partPath, overwrite: true);
             }
-
-            if (!string.IsNullOrWhiteSpace(request.PartChecksumSha256) &&
-                !string.Equals(checksum, request.PartChecksumSha256, StringComparison.OrdinalIgnoreCase))
+            finally
             {
-                File.Delete(partPath);
-                throw new InvalidOperationException($"Checksum mismatch for part {request.PartNumber}.");
+                TryDelete(stagingPath);
             }
 
             var part = existingPart ?? new MultipartUploadPart
@@ -264,10 +281,13 @@ namespace scp.filestorage.Services
             Guid uploadId,
             CancellationToken cancellationToken = default)
         {
+            _authorizationService.DemandPermission(TenantPermission.Read);
+            using var sessionLock = await MultipartUploadSynchronization.AcquireAsync(uploadId, cancellationToken);
             var session = await _sessionRepository.GetByUploadIdAsync(uploadId, cancellationToken);
             if (session is null)
                 return null;
 
+            await _authorizationService.DemandAdminOrSameTenantAsync(session.TenantId, cancellationToken);
             var parts = await _partRepository.GetBySessionIdAsync(session.Id, cancellationToken);
             var uploadedParts = parts
                 .Where(x => x.Status is MultipartUploadPartStatus.Uploaded or MultipartUploadPartStatus.Verified)
@@ -282,7 +302,7 @@ namespace scp.filestorage.Services
                 finalRelativePath = FileStoragePathBuilder
                     .BuildStorageRelativePath(session.FinalChecksumSha256, session.OriginalFileName)
                     .Replace('\\', '/');
-                finalPhysicalPath = Path.Combine(GetFilesRootPath(), finalRelativePath);
+                finalPhysicalPath = FileStoragePathBuilder.ResolveUnderRoot(GetFilesRootPath(), finalRelativePath);
             }
 
             return new MultipartUploadStatusDto
@@ -317,16 +337,19 @@ namespace scp.filestorage.Services
             CompleteMultipartUploadRequestDto request,
             CancellationToken cancellationToken = default)
         {
+            _authorizationService.DemandPermission(TenantPermission.Write);
+            using var sessionLock = await MultipartUploadSynchronization.AcquireAsync(request.UploadId, cancellationToken);
             var session = await _sessionRepository.GetByUploadIdAsync(request.UploadId, cancellationToken)
                           ?? throw new FileNotFoundException($"Multipart session not found for UploadId={request.UploadId}");
 
+            await _authorizationService.DemandAdminOrSameTenantAsync(session.TenantId, cancellationToken);
             if (session.Status == MultipartUploadStatus.Completed)
             {
                 var completedAt = session.CompletedAtUtc ?? session.UpdatedUtc ?? session.CreatedUtc;
                 var relativePath = FileStoragePathBuilder.BuildStorageRelativePath(
                     GetCompletedSessionChecksum(session),
                     session.OriginalFileName);
-                var physicalPath = Path.Combine(GetFilesRootPath(), relativePath);
+                var physicalPath = FileStoragePathBuilder.ResolveUnderRoot(GetFilesRootPath(), relativePath);
 
                 return new CompleteMultipartUploadResultDto
                 {
@@ -375,11 +398,14 @@ namespace scp.filestorage.Services
             Guid uploadId,
             CancellationToken cancellationToken = default)
         {
+            _authorizationService.DemandPermission(TenantPermission.Write);
+            using var sessionLock = await MultipartUploadSynchronization.AcquireAsync(uploadId, cancellationToken);
             var session = await _sessionRepository.GetByUploadIdAsync(uploadId, cancellationToken)
                           ?? throw new FileNotFoundException($"Multipart session not found for UploadId={uploadId}");
 
-            if (session.Status == MultipartUploadStatus.Completed)
-                throw new InvalidOperationException("Completed upload cannot be aborted.");
+            await _authorizationService.DemandAdminOrSameTenantAsync(session.TenantId, cancellationToken);
+            if (session.Status is MultipartUploadStatus.Completed or MultipartUploadStatus.Completing)
+                throw new InvalidOperationException($"{session.Status} upload cannot be aborted.");
 
             var parts = await _partRepository.GetBySessionIdAsync(session.Id, cancellationToken);
 
@@ -405,13 +431,10 @@ namespace scp.filestorage.Services
 
         private static void EnsureSessionCanAcceptParts(MultipartUploadSession session)
         {
-            if (session.Status is MultipartUploadStatus.Completed or MultipartUploadStatus.Aborted)
+            if (session.Status is not (MultipartUploadStatus.Created or MultipartUploadStatus.Uploading))
                 throw new InvalidOperationException($"Upload is {session.Status}.");
 
-            if (session.Status is MultipartUploadStatus.Failed or MultipartUploadStatus.Expired)
-                throw new InvalidOperationException($"Upload is {session.Status} and cannot accept new parts.");
-
-            if (session.ExpiresAtUtc.HasValue && session.ExpiresAtUtc.Value <= DateTime.UtcNow)
+            if (MultipartUploadExpirationService.GetExpirationUtc(session) <= DateTime.UtcNow)
                 throw new InvalidOperationException("Upload session is expired.");
         }
 
@@ -420,7 +443,7 @@ namespace scp.filestorage.Services
             if (session.Status is MultipartUploadStatus.Aborted or MultipartUploadStatus.Failed or MultipartUploadStatus.Expired)
                 throw new InvalidOperationException($"Upload is {session.Status}.");
 
-            if (session.ExpiresAtUtc.HasValue && session.ExpiresAtUtc.Value <= DateTime.UtcNow)
+            if (MultipartUploadExpirationService.GetExpirationUtc(session) <= DateTime.UtcNow)
                 throw new InvalidOperationException("Upload session is expired.");
         }
 
@@ -462,12 +485,6 @@ namespace scp.filestorage.Services
             MultipartUploadSession session,
             IReadOnlyList<MultipartUploadPart> parts)
         {
-            foreach (var part in parts)
-            {
-                var path = GetFullPathFromStorageKey(part.StorageKey);
-                TryDelete(path);
-            }
-
             var uploadDir = GetUploadDirectory(session);
             if (Directory.Exists(uploadDir))
             {
@@ -495,7 +512,7 @@ namespace scp.filestorage.Services
             Path.Combine(_applicationPaths.TempPath, tenantId.ToString("N"), uploadId.ToString("N"));
 
         private string BuildPartStorageKey(MultipartUploadSession session, int partNumber) =>
-            Path.Combine(session.TempStoragePrefix, $"part-{partNumber:D8}.bin");
+            Path.Combine(GetUploadDirectory(session), $"part-{partNumber:D8}.bin");
 
         private CompleteMultipartUploadResultDto CreateCompleteResult(
             MultipartUploadSession session,
@@ -509,7 +526,7 @@ namespace scp.filestorage.Services
                 relativePath = FileStoragePathBuilder
                     .BuildStorageRelativePath(session.FinalChecksumSha256, session.OriginalFileName)
                     .Replace('\\', '/');
-                physicalPath = Path.Combine(GetFilesRootPath(), relativePath);
+                physicalPath = FileStoragePathBuilder.ResolveUnderRoot(GetFilesRootPath(), relativePath);
             }
 
             return new CompleteMultipartUploadResultDto
@@ -547,10 +564,10 @@ namespace scp.filestorage.Services
         private string GetFilesRootPath() => _applicationPaths.DataPath;
 
         private string GetUploadDirectory(MultipartUploadSession session) =>
-            Path.Combine(GetRootPath(), session.TempStoragePrefix);
+            FileStoragePathBuilder.ResolveUnderRoot(GetTempRootPath(), Path.Combine(session.TenantId.ToString("N"), session.UploadId.ToString("N")));
 
         private string GetFullPathFromStorageKey(string storageKey) =>
-            Path.Combine(GetRootPath(), storageKey.Replace('/', Path.DirectorySeparatorChar));
+            FileStoragePathBuilder.ResolveUnderRoot(GetTempRootPath(), storageKey, allowRooted: true);
 
         private static void TryDelete(string path)
         {

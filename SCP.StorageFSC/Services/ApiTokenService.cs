@@ -2,16 +2,19 @@ using scp.filestorage.Data.Dto;
 using scp.filestorage.InterfacesService;
 using SCP.StorageFSC.Data.Repositories;
 using SCP.StorageFSC.Security;
+using scp.filestorage.Data.Repositories;
 
 namespace SCP.StorageFSC.Services
 {
     public sealed class ApiTokenService : IApiTokenService
     {
         private readonly IApiTokenRepository _apiTokenRepository;
+        private readonly IUserRepository _userRepository;
 
-        public ApiTokenService(IApiTokenRepository apiTokenRepository)
+        public ApiTokenService(IApiTokenRepository apiTokenRepository, IUserRepository userRepository)
         {
             _apiTokenRepository = apiTokenRepository;
+            _userRepository = userRepository;
         }
 
         public async Task<ApiTokenValidationResult?> ValidateAsync(
@@ -32,6 +35,11 @@ namespace SCP.StorageFSC.Services
                 return null;
 
             if (token.ExpiresUtc.HasValue && token.ExpiresUtc.Value <= DateTime.UtcNow)
+                return null;
+
+            var user = await _userRepository.GetByIdAsync(token.UserId, cancellationToken);
+            if (user is null || !user.IsActive ||
+                (user.IsLocked && (user.LockedUntilUtc is null || user.LockedUntilUtc > DateTime.UtcNow)))
                 return null;
 
             var scopes = BuildScopes(token);

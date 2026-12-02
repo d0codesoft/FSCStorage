@@ -13,9 +13,9 @@
         <p>@(isAdmin ? "Owner profile, activation state, and API keys." : "Owner profile and your API keys for this owner.")</p>
     </div>
         <div class="button-row">
-        <RadzenButton Text="Back" Icon="arrow_back" Click="@BackToTenants" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
-        <RadzenButton Text="Files" Icon="description" Click="@OpenFiles" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
-        <RadzenButton Text="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
+        <RadzenButton title="Back" aria-label="Back" Icon="arrow_back" Click="@BackToTenants" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
+        <RadzenButton title="Files" aria-label="Files" Icon="description" Click="@OpenFiles" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
+        <RadzenButton title="Refresh" aria-label="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
     </div>
 </div>
 
@@ -61,17 +61,11 @@ else if (tenant is not null)
                 <h2>Tenant settings</h2>
                 @if (isAdmin)
                 {
-                    <RadzenButton Text="Delete tenant" Icon="delete" Size="ButtonSize.Small" Click="@DeleteTenantAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Danger" />
+                    <RadzenButton title="Delete tenant" aria-label="Delete tenant" Icon="delete" Size="ButtonSize.Small" Click="@DeleteTenantAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Danger" />
                 }
             </div>
 
             <dl class="details-grid">
-                <dt>Tenant ID</dt>
-                <dd>@tenant.Id</dd>
-                <dt>Tenant GUID</dt>
-                <dd>@tenant.TenantGuid</dd>
-                <dt>User ID</dt>
-                <dd>@tenant.UserId</dd>
                 <dt>Created UTC</dt>
                 <dd>@FormatUtc(tenant.CreatedUtc)</dd>
                 <dt>Updated UTC</dt>
@@ -94,8 +88,8 @@ else if (tenant is not null)
             @if (isAdmin)
             {
                 <div class="button-row">
-                    <button type="button" class="btn btn-outline-secondary" @onclick="CancelTokenEdit" disabled="@isBusy">Cancel editor</button>
-                    <RadzenButton Text="Add API key" Icon="add" Click="@OpenCreateTokenDialogAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CancelTokenEdit" disabled="@isBusy" title="Cancel editor" aria-label="Cancel editor"><RadzenIcon Icon="close" aria-hidden="true" /></button>
+                    <RadzenButton title="Add API key" aria-label="Add API key" Icon="add" Click="@OpenCreateTokenDialogAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
                 </div>
             }
         </div>
@@ -149,8 +143,8 @@ else if (tenant is not null)
                     </div>
 
                     <div class="button-row">
-                        <button type="submit" class="btn btn-primary" disabled="@isBusy">Save API key</button>
-                        <button type="button" class="btn btn-outline-secondary" @onclick="CancelTokenEdit" disabled="@isBusy">Cancel</button>
+                        <button type="submit" class="btn btn-primary" disabled="@isBusy" title="Save API key" aria-label="Save API key"><RadzenIcon Icon="save" aria-hidden="true" /></button>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="CancelTokenEdit" disabled="@isBusy" title="Cancel" aria-label="Cancel"><RadzenIcon Icon="close" aria-hidden="true" /></button>
                     </div>
                 </EditForm>
             </RadzenCard>
@@ -158,7 +152,7 @@ else if (tenant is not null)
 
         @if (tokens?.Count > 0)
         {
-            <RadzenDataGrid Data="@tokens" TItem="ApiTokenViewModel" AllowPaging="true" PageSize="10" AllowSorting="true" class="app-grid">
+            <RadzenDataGrid Data="@tokens" TItem="ApiTokenViewModel" AllowPaging="true" PageSize="10" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple" class="app-grid">
                 <Columns>
                     <RadzenDataGridColumn TItem="ApiTokenViewModel" Title="Key" Property="Name">
                         <Template Context="tokenItem">
@@ -180,11 +174,11 @@ else if (tenant is not null)
                     </RadzenDataGridColumn>
                     @if (isAdmin)
                     {
-                        <RadzenDataGridColumn TItem="ApiTokenViewModel" Filterable="false" Sortable="false" TextAlign="TextAlign.Right" Width="200px">
+                        <RadzenDataGridColumn TItem="ApiTokenViewModel" Filterable="false" Sortable="false" TextAlign="TextAlign.Right" Width="112px">
                             <Template Context="tokenItem">
                                 <div class="button-row">
-                                    <RadzenButton Text="Edit" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => BeginEditToken(tokenItem))" />
-                                    <RadzenButton Text="Delete" Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@(() => DeleteTokenAsync(tokenItem))" />
+                                    <RadzenButton title="Edit" aria-label="Edit" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => BeginEditToken(tokenItem))" />
+                                    <RadzenButton title="Delete" aria-label="Delete" Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@(() => DeleteTokenAsync(tokenItem))" />
                                 </div>
                             </Template>
                         </RadzenDataGridColumn>
@@ -405,8 +399,16 @@ else if (tenant is not null)
         if (tenant is null)
             return;
 
-        if (!await JS.InvokeAsync<bool>("confirm", $"Delete tenant '{tenant.Name}' and all tenant API keys? Physical files will be removed by a separate maintenance task."))
+        try
+        {
+            if (!await JS.InvokeAsync<bool>("confirm", $"Delete tenant '{tenant.Name}' and all tenant API keys? Physical files will be removed by a separate maintenance task."))
+                return;
+        }
+        catch (JSException)
+        {
+            errorMessage = "Confirmation is unavailable. Nothing was deleted.";
             return;
+        }
 
         isBusy = true;
         errorMessage = null;

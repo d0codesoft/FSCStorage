@@ -14,6 +14,17 @@ namespace SCP.StorageFSC.Tests
 {
     public sealed class AuthControllerTests
     {
+        [Theory]
+        [InlineData(AuthLoginStatus.UserNotFound)]
+        [InlineData(AuthLoginStatus.UserInactive)]
+        [InlineData(AuthLoginStatus.UserLocked)]
+        public async Task Login_DoesNotDiscloseUserExistenceOrState(AuthLoginStatus status)
+        {
+            var controller = CreateController(new FakeAuthenticationService { LoginResult = new LoginResult { Status = status } }, new ClaimsPrincipal(new ClaimsIdentity()));
+            var response = await controller.Login(new AuthLoginRequest { Login = "user", Password = "wrong" }, TestContext.Current.CancellationToken);
+            Assert.Equal("InvalidCredentials", Assert.IsType<ApiErrorResponse>(Assert.IsType<UnauthorizedObjectResult>(response).Value).ErrorCode);
+        }
+
         [Fact]
         public void CreatePrincipal_AdministratorRole_AddsWebUserAndAdminClaims()
         {

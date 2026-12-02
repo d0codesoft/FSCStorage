@@ -6,7 +6,7 @@ namespace scp.filestorage.PdfProcessing
     {
         public static IServiceCollection AddPdfProcessingServices(this IServiceCollection services)
         {
-            services.AddSingleton<IPageImageProcessingService, ImageSharpPageImageProcessingService>();
+            services.AddSingleton<IPageImageProcessingService, RasterPageImageProcessingService>();
             services.AddSingleton<IPdfAnalysisService, DocnetPdfAnalysisService>();
             return services;
         }

@@ -31,8 +31,8 @@
                         <RadzenLabel Component="MustChangePasswordInput" Text="Must change password" />
                     </RadzenStack>
                     <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
-                        <RadzenButton Text="Reset password" Icon="save" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Disabled="@isBusy" IsBusy="@isBusy" />
-                        <RadzenButton Text="Expire password" Icon="hourglass_empty" ButtonStyle="ButtonStyle.Warning" Click="@ExpirePasswordAsync" Disabled="@isBusy" />
+                        <RadzenButton title="Reset password" aria-label="Reset password" Icon="save" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Disabled="@isBusy" IsBusy="@isBusy" />
+                        <RadzenButton title="Expire password" aria-label="Expire password" Icon="hourglass_empty" ButtonStyle="ButtonStyle.Warning" Click="@ExpirePasswordAsync" Disabled="@isBusy" />
                     </RadzenStack>
                 </RadzenStack>
             </RadzenTemplateForm>
@@ -59,8 +59,8 @@
                 <dd>@(User.LastLoginIpAddress ?? "-")</dd>
             </dl>
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
-                <RadzenButton Text="Refresh stamp" Icon="sync" ButtonStyle="ButtonStyle.Light" Click="@RefreshSecurityStampAsync" Disabled="@isBusy" />
-                <RadzenButton Text="Revoke sessions" Icon="logout" ButtonStyle="ButtonStyle.Warning" Click="@RevokeSessionsAsync" Disabled="@isBusy" />
+                <RadzenButton title="Refresh stamp" aria-label="Refresh stamp" Icon="sync" ButtonStyle="ButtonStyle.Light" Click="@RefreshSecurityStampAsync" Disabled="@isBusy" />
+                <RadzenButton title="Revoke sessions" aria-label="Revoke sessions" Icon="logout" ButtonStyle="ButtonStyle.Warning" Click="@RevokeSessionsAsync" Disabled="@isBusy" />
             </RadzenStack>
         </RadzenCard>
     </div>
@@ -68,19 +68,19 @@
     <RadzenCard class="details-panel">
         <div class="details-header">
             <h2>Login history</h2>
-            <RadzenButton Text="Refresh" Icon="refresh" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@LoadHistoryAsync" Disabled="@isBusy" />
+            <RadzenButton title="Refresh" aria-label="Refresh" Icon="refresh" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@LoadHistoryAsync" Disabled="@isBusy" />
         </div>
-        <RadzenDataGrid Data="@loginHistory" TItem="UserLoginHistoryViewModel" AllowPaging="true" PageSize="5" class="app-grid">
+        <RadzenDataGrid Data="@loginHistory" TItem="UserLoginHistoryViewModel" AllowPaging="true" PageSize="5" AllowSorting="true" class="app-grid">
             <Columns>
-                <RadzenDataGridColumn TItem="UserLoginHistoryViewModel" Title="Last login">
+                <RadzenDataGridColumn TItem="UserLoginHistoryViewModel" Title="Last login" Property="LastLoginUtc">
                     <Template Context="item">@FormatUtc(item.LastLoginUtc)</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="UserLoginHistoryViewModel" Property="LastLoginIpAddress" Title="IP" />
-                <RadzenDataGridColumn TItem="UserLoginHistoryViewModel" Title="Last failed">
+                <RadzenDataGridColumn TItem="UserLoginHistoryViewModel" Title="Last failed" Property="LastFailedLoginUtc">
                     <Template Context="item">@FormatUtc(item.LastFailedLoginUtc)</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="UserLoginHistoryViewModel" Property="FailedLoginCount" Title="Failed count" />
-                <RadzenDataGridColumn TItem="UserLoginHistoryViewModel" Title="2FA last used">
+                <RadzenDataGridColumn TItem="UserLoginHistoryViewModel" Title="2FA last used" Property="TwoFactorLastUsedUtc">
                     <Template Context="item">@FormatUtc(item.TwoFactorLastUsedUtc)</Template>
                 </RadzenDataGridColumn>
             </Columns>
@@ -95,7 +95,7 @@
         <RadzenDataGrid Data="@securityEvents" TItem="UserSecurityEventViewModel" AllowPaging="true" PageSize="6" AllowSorting="true" class="app-grid">
             <Columns>
                 <RadzenDataGridColumn TItem="UserSecurityEventViewModel" Property="EventType" Title="Event" />
-                <RadzenDataGridColumn TItem="UserSecurityEventViewModel" Title="Occurred">
+                <RadzenDataGridColumn TItem="UserSecurityEventViewModel" Title="Occurred" Property="OccurredUtc">
                     <Template Context="item">@FormatUtc(item.OccurredUtc)</Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="UserSecurityEventViewModel" Property="Description" Title="Description" />
@@ -113,7 +113,6 @@
                 <RadzenDataGridColumn TItem="TenantViewModel" Title="Tenant" Property="Name">
                     <Template Context="tenant">
                         <a href="@($"/tenants/{tenant.Id}")" class="primary-cell">@tenant.Name</a>
-                        <div class="secondary-cell">@tenant.TenantGuid</div>
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="TenantViewModel" Title="Status" Property="IsActive">
@@ -121,7 +120,7 @@
                         <RadzenBadge BadgeStyle="@(tenant.IsActive ? BadgeStyle.Success : BadgeStyle.Secondary)" Text="@(tenant.IsActive ? "Active" : "Disabled")" />
                     </Template>
                 </RadzenDataGridColumn>
-                <RadzenDataGridColumn TItem="TenantViewModel" Title="Created">
+                <RadzenDataGridColumn TItem="TenantViewModel" Title="Created" Property="CreatedUtc">
                     <Template Context="tenant">@FormatUtc(tenant.CreatedUtc)</Template>
                 </RadzenDataGridColumn>
             </Columns>
@@ -148,7 +147,7 @@
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="UserApiTokenViewModel" Property="ScopesLabel" Title="Scopes" />
-                <RadzenDataGridColumn TItem="UserApiTokenViewModel" Title="Expires">
+                <RadzenDataGridColumn TItem="UserApiTokenViewModel" Title="Expires" Property="ExpiresUtc">
                     <Template Context="token">@FormatUtc(token.ExpiresUtc)</Template>
                 </RadzenDataGridColumn>
             </Columns>

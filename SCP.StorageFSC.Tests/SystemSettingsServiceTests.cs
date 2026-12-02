@@ -5,11 +5,58 @@ using SCP.StorageFSC.Security;
 using SCP.StorageFSC.Services;
 using Serilog.Core;
 using Serilog.Events;
+using Microsoft.AspNetCore.Http;
+using SCP.StorageFSC.Controllers;
 
 namespace SCP.StorageFSC.Tests;
 
 public sealed class SystemSettingsServiceTests
 {
+    [Fact]
+    public async Task SettingsOperations_AllowAuthenticatedWebAdministratorWithoutApiTenantContext()
+    {
+        await using var limiter = new FileTransferLimiter(4, 20, 1024, 1024);
+        var accessor = new AdminCurrentTenantAccessor { Current = null };
+        var http = new HttpContextAccessor
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = AuthController.CreatePrincipal(Guid.CreateVersion7(), "Administrator", [scp.filestorage.Data.Models.SystemRoles.Administrator])
+            }
+        };
+        var sut = new SystemSettingsService(new InMemorySystemSettingRepository(), accessor, limiter,
+            new SystemSettingsRuntimeOptions(), new LoggingLevelSwitch(LogEventLevel.Debug), http);
+
+        var settings = await sut.GetAllAsync(TestContext.Current.CancellationToken);
+
+        Assert.NotEmpty(settings);
+    }
+
+    [Theory]
+    [InlineData("list")]
+    [InlineData("read")]
+    [InlineData("update")]
+    public async Task SettingsOperations_RequireAdministrator(string operation)
+    {
+        await using var limiter = new FileTransferLimiter(4, 20, 1024, 1024);
+        var repository = new InMemorySystemSettingRepository();
+        var accessor = new AdminCurrentTenantAccessor { Current = new CurrentTenantContext { IsAdmin = false } };
+        var sut = new SystemSettingsService(repository, accessor, limiter,
+            new SystemSettingsRuntimeOptions(), new LoggingLevelSwitch(LogEventLevel.Debug));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(async () =>
+        {
+            if (operation == "list")
+                await sut.GetAllAsync(TestContext.Current.CancellationToken);
+            else if (operation == "read")
+                await sut.GetByNameAsync(SystemSettingsService.MaxConcurrentUploadsName, TestContext.Current.CancellationToken);
+            else
+                await sut.UpdateAsync(SystemSettingsService.MaxConcurrentUploadsName,
+                    new UpdateSystemSettingRequest { Value = "100" }, TestContext.Current.CancellationToken);
+        });
+        Assert.Equal(4, limiter.CurrentSettings.MaxConcurrentUploads);
+    }
+
     [Fact]
     public async Task UpdateAsync_WhenKnownFileTransferSetting_StoresValueAndAppliesLimiterSettings()
     {

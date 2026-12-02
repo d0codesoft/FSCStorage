@@ -10,8 +10,11 @@ namespace fsc_adm_cli
             Console.WriteLine(description);
             Console.WriteLine();
             Console.WriteLine("Global options:");
-            Console.WriteLine("  --service-url <url>    Base service URL (default: https://localhost:5770)");
+            Console.WriteLine("  --service-url <url>    HTTPS service URL (default: https://localhost:5771)");
             Console.WriteLine("  --admin-conf <path>    Path to admin.conf (default: auto-detect)");
+            Console.WriteLine("  --use-recovery-code   Use a recovery code for the two-factor challenge");
+            Console.WriteLine("  Login/password: admin.conf Name/Password or FSC_ADMIN_LOGIN/FSC_ADMIN_PASSWORD.");
+            Console.WriteLine("  Two-factor codes use hidden input or FSC_ADMIN_TWO_FACTOR_CODE; never command-line arguments.");
             Console.WriteLine();
             Console.WriteLine("Operations:");
 

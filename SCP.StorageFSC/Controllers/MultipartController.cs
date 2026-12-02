@@ -5,6 +5,7 @@ using scp.filestorage.InterfacesService;
 using SCP.StorageFSC.Data.Dto;
 using SCP.StorageFSC.Security;
 using SCP.StorageFSC.SecurityPermission;
+using SCP.StorageFSC.Services;
 
 namespace scp.filestorage.Controllers
 {
@@ -46,6 +47,10 @@ namespace scp.filestorage.Controllers
                 _logger.LogWarning(ex, "Multipart init validation failed.");
                 return BadRequest(Error("ValidationError", ex.Message));
             }
+            catch (TenantAccessDeniedException ex)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Multipart init failed.");
@@ -55,8 +60,7 @@ namespace scp.filestorage.Controllers
 
         [HttpPut("{uploadId:guid}/parts/{partNumber:int}")]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
-        [RequestSizeLimit(long.MaxValue)]
-        [RequestFormLimits(MultipartBodyLengthLimit = long.MaxValue)]
+        [TypeFilter(typeof(MultipartUploadRequestLimitFilter))]
         [ProducesResponseType(typeof(UploadMultipartPartResultDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -104,6 +108,10 @@ namespace scp.filestorage.Controllers
                 _logger.LogWarning(ex, "Multipart part upload rejected. UploadId={UploadId}, PartNumber={PartNumber}", uploadId, partNumber);
                 return Conflict(Error("Conflict", ex.Message));
             }
+            catch (TenantAccessDeniedException ex)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Multipart part upload failed. UploadId={UploadId}, PartNumber={PartNumber}", uploadId, partNumber);
@@ -122,8 +130,7 @@ namespace scp.filestorage.Controllers
         [HttpPost("part")]
         [ApiExplorerSettings(IgnoreApi = true)]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
-        [RequestSizeLimit(long.MaxValue)]
-        [RequestFormLimits(MultipartBodyLengthLimit = long.MaxValue)]
+        [TypeFilter(typeof(MultipartUploadRequestLimitFilter))]
         [ProducesResponseType(typeof(UploadMultipartPartResultDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -171,6 +178,10 @@ namespace scp.filestorage.Controllers
                 _logger.LogWarning(ex, "Multipart part upload rejected. UploadId={UploadId}, PartNumber={PartNumber}", uploadId, partNumber);
                 return Conflict(Error("Conflict", ex.Message));
             }
+            catch (TenantAccessDeniedException ex)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Multipart part upload failed. UploadId={UploadId}, PartNumber={PartNumber}", uploadId, partNumber);
@@ -196,6 +207,10 @@ namespace scp.filestorage.Controllers
                     return NotFound(Error("FileNotFound", "Multipart upload was not found."));
 
                 return Ok(result);
+            }
+            catch (TenantAccessDeniedException ex)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
             }
             catch (Exception ex)
             {
@@ -232,6 +247,10 @@ namespace scp.filestorage.Controllers
             {
                 _logger.LogWarning(ex, "Multipart complete rejected. UploadId={UploadId}", request.UploadId);
                 return Conflict(Error("Conflict", ex.Message));
+            }
+            catch (TenantAccessDeniedException ex)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
             }
             catch (Exception ex)
             {
@@ -275,6 +294,10 @@ namespace scp.filestorage.Controllers
             {
                 _logger.LogWarning(ex, "Multipart abort rejected. UploadId={UploadId}", uploadId);
                 return Conflict(Error("Conflict", ex.Message));
+            }
+            catch (TenantAccessDeniedException ex)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
             }
             catch (Exception ex)
             {

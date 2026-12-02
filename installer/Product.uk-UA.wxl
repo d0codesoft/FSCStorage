@@ -25,7 +25,7 @@
   <String Id="DataDirDlgBrowseButton" Value="Огляд..." />
   <String Id="TransportDlgTitle" Value="Налаштування HTTP/HTTPS" />
   <String Id="TransportDlgDescription" Value="Виберіть, як сервіс прийматиме підключення." />
-  <String Id="TransportModeHttpOnly" Value="Лише HTTP" />
+  <String Id="TransportModeHttpOnly" Value="Локальний сервер для HTTPS-проксі" />
   <String Id="TransportModeExistingPfx" Value="HTTPS з наявним PFX" />
   <String Id="TransportModeSelfSigned" Value="Створити самопідписаний сертифікат" />
   <String Id="TransportDlgExistingPfxPathLabel" Value="Файл PFX:" />

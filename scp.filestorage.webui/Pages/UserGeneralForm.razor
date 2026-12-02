@@ -72,23 +72,23 @@
 
     <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" Gap="0.75rem" class="user-form-actions">
         <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
-            <RadzenButton Text="Save" Icon="save" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Disabled="@isBusy" IsBusy="@isBusy" />
-            <RadzenButton Text="Reload" Icon="refresh" ButtonStyle="ButtonStyle.Light" Click="@ReloadAsync" Disabled="@isBusy" />
+            <RadzenButton title="Save" aria-label="Save" Icon="save" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Disabled="@isBusy" IsBusy="@isBusy" />
+            <RadzenButton title="Reload" aria-label="Reload" Icon="refresh" ButtonStyle="ButtonStyle.Light" Click="@ReloadAsync" Disabled="@isBusy" />
             @if (!string.IsNullOrWhiteSpace(User.Email) && !User.EmailConfirmed)
             {
-                <RadzenButton Text="Verify email" Icon="mark_email_read" ButtonStyle="ButtonStyle.Info" Click="@OpenEmailVerification" Disabled="@isBusy" />
+                <RadzenButton title="Verify email" aria-label="Verify email" Icon="mark_email_read" ButtonStyle="ButtonStyle.Info" Click="@OpenEmailVerification" Disabled="@isBusy" />
             }
         </RadzenStack>
 
         @if (CanManageAccount)
         {
             <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
-                <RadzenButton Text="@(User.IsActive ? "Deactivate" : "Activate")"
+                <RadzenButton title="@(User.IsActive ? "Deactivate" : "Activate")" aria-label="@(User.IsActive ? "Deactivate" : "Activate")"
                               Icon="@(User.IsActive ? "person_off" : "person")"
                               ButtonStyle="@(User.IsActive ? ButtonStyle.Warning : ButtonStyle.Success)"
                               Click="@ToggleActiveAsync"
                               Disabled="@isBusy" />
-                <RadzenButton Text="@(User.IsLocked ? "Unlock" : "Lock")"
+                <RadzenButton title="@(User.IsLocked ? "Unlock" : "Lock")" aria-label="@(User.IsLocked ? "Unlock" : "Lock")"
                               Icon="@(User.IsLocked ? "lock_open" : "lock")"
                               ButtonStyle="ButtonStyle.Warning"
                               Click="@ToggleLockAsync"

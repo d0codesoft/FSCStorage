@@ -1,4 +1,13 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using scp.filestorage.Controllers;
+using SCP.StorageFSC.Security;
+using SCP.StorageFSC.InterfacesService;
 using Microsoft.Extensions.Options;
 using scp.filestorage.Data.Dto;
 using scp.filestorage.Data.Models;
@@ -20,8 +29,11 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
     private readonly TestFileStorageBackgroundTaskQueue _queue = new();
     private readonly Guid _tenantId = Guid.NewGuid();
 
+    private readonly TestCurrentTenantAccessor _currentTenant = new();
+
     public FileStorageMultipartServiceTests()
     {
+        _currentTenant.Current.TenantId = _tenantId;
         Directory.CreateDirectory(_rootPath);
     }
 
@@ -163,6 +175,422 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_rootPath, session.TempStoragePrefix)));
     }
 
+    [Theory]
+    [InlineData("init")]
+    [InlineData("part")]
+    [InlineData("status")]
+    [InlineData("complete")]
+    [InlineData("abort")]
+    public async Task MultipartOperations_RejectAnotherTenant(string operation)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, cancellationToken: ct);
+        _currentTenant.Current.TenantId = Guid.NewGuid();
+
+        await Assert.ThrowsAsync<TenantAccessDeniedException>(async () =>
+        {
+            switch (operation)
+            {
+                case "init": await InitAsync(sut, cancellationToken: ct); break;
+                case "part": await UploadPartAsync(sut, init.UploadId, 1, "he", ct); break;
+                case "status": await sut.GetStatusAsync(init.UploadId, ct); break;
+                case "complete": await sut.CompleteAsync(new() { UploadId = init.UploadId }, ct); break;
+                case "abort": await sut.AbortAsync(init.UploadId, ct); break;
+            }
+        });
+        Assert.Equal(MultipartUploadStatus.Created, Assert.Single(_sessions.Items).Status);
+        Assert.Empty(_parts.Items);
+    }
+
+    [Fact]
+    public async Task UploadPartAsync_RejectsCompletingSessionWithoutChangingPart()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, cancellationToken: ct);
+        await UploadPartAsync(sut, init.UploadId, 1, "he", ct);
+        Assert.Single(_sessions.Items).Status = MultipartUploadStatus.Completing;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => UploadPartAsync(sut, init.UploadId, 1, "xx", ct));
+        Assert.Equal("he", await File.ReadAllTextAsync(Assert.Single(_parts.Items).StorageKey, ct));
+    }
+
+    [Fact]
+    public async Task UploadPartAsync_FailedReplacementPreservesPreviousPart()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, cancellationToken: ct);
+        await UploadPartAsync(sut, init.UploadId, 1, "he", ct);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.UploadPartAsync(new()
+        {
+            UploadId = init.UploadId, PartNumber = 1, Content = new MemoryStream("xx"u8.ToArray()),
+            ContentLength = 2, PartChecksumSha256 = Sha256("he"u8.ToArray())
+        }, ct));
+        Assert.Equal("he", await File.ReadAllTextAsync(Assert.Single(_parts.Items).StorageKey, ct));
+        Assert.Single(Directory.GetFiles(Assert.Single(_sessions.Items).TempStoragePrefix));
+    }
+
+    [Fact]
+    public async Task UploadPartAsync_StopsReadingAsSoonAsDeclaredSizeIsExceeded()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, cancellationToken: ct);
+        using var content = new MemoryStream(new byte[1024 * 1024]);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.UploadPartAsync(new()
+        {
+            UploadId = init.UploadId, PartNumber = 1, Content = content, ContentLength = 2
+        }, ct));
+        Assert.InRange(content.Position, 3, 3);
+        Assert.Empty(_parts.Items);
+        Assert.Empty(Directory.GetFiles(Assert.Single(_sessions.Items).TempStoragePrefix));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MultipartBackgroundProcessor_RejectsChecksumMismatchBeforePublishing(bool tamperPart)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, expectedChecksum: Sha256("other"u8.ToArray()), cancellationToken: ct);
+        await UploadPartAsync(sut, init.UploadId, 1, "he", ct);
+        await UploadPartAsync(sut, init.UploadId, 2, "ll", ct);
+        await UploadPartAsync(sut, init.UploadId, 3, "o", ct);
+        if (tamperPart)
+        {
+            Assert.Single(_sessions.Items).ExpectedChecksumSha256 = null;
+            await File.WriteAllTextAsync(_parts.Items[0].StorageKey, "xx", ct);
+        }
+        await sut.CompleteAsync(new() { UploadId = init.UploadId }, ct);
+
+        await CreateProcessor().MergePartsAsync(init.UploadId, ct);
+
+        Assert.Equal(MultipartUploadStatus.Failed, Assert.Single(_sessions.Items).Status);
+        Assert.False(Directory.Exists(Path.Combine(_rootPath, "data")));
+        Assert.Empty(Directory.GetFiles(Path.Combine(_rootPath, "temp"), "*.merged", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task GetStatus_ForAnotherTenantReturnsForbidden()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, cancellationToken: ct);
+        _currentTenant.Current.TenantId = Guid.NewGuid();
+        var controller = new MultipartController(sut, NullLogger<MultipartController>.Instance)
+        {
+            ControllerContext = new() { HttpContext = new DefaultHttpContext() }
+        };
+
+        var result = Assert.IsAssignableFrom<ObjectResult>(await controller.GetStatus(init.UploadId, ct));
+
+        Assert.Equal(StatusCodes.Status403Forbidden, result.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(nameof(MultipartController.UploadPartByRoute))]
+    [InlineData(nameof(MultipartController.UploadPart))]
+    public async Task PartEndpoint_RejectsOversizedRequestBeforeModelBinding(string actionName)
+    {
+        var runtimeOptions = new SystemSettingsRuntimeOptions();
+        runtimeOptions.UpdateMultipart(new() { MinPartSizeBytes = 1, MaxPartSizeBytes = 10 });
+        var provider = new ServiceCollection().AddSingleton(runtimeOptions)
+            .AddSingleton<ITenantAuthorizationService>(new TenantAuthorizationService(_currentTenant, null!))
+            .BuildServiceProvider();
+        var method = typeof(MultipartController).GetMethod(actionName)!;
+        var factory = Assert.Single(method.GetCustomAttributes(typeof(TypeFilterAttribute), true).Cast<TypeFilterAttribute>(), attribute => typeof(IAsyncResourceFilter).IsAssignableFrom(attribute.ImplementationType));
+        var filter = Assert.IsAssignableFrom<IAsyncResourceFilter>(factory.CreateInstance(provider));
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.ContentLength = 10 + 1024 * 1024 + 1;
+        var context = new ResourceExecutingContext(new ActionContext(httpContext, new(), new ActionDescriptor()), [], []);
+        var nextCalled = false;
+
+        await filter.OnResourceExecutionAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.FromResult(new ResourceExecutedContext(context, []));
+        });
+
+        Assert.False(nextCalled);
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, Assert.IsType<StatusCodeResult>(context.Result).StatusCode);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WaitsForInFlightPartReplacement()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, cancellationToken: ct);
+        await UploadPartAsync(sut, init.UploadId, 1, "he", ct);
+        await UploadPartAsync(sut, init.UploadId, 2, "ll", ct);
+        await UploadPartAsync(sut, init.UploadId, 3, "o", ct);
+        using var content = new PausedReadStream("xx"u8.ToArray());
+        var upload = sut.UploadPartAsync(new()
+        {
+            UploadId = init.UploadId, PartNumber = 1, Content = content, ContentLength = 2
+        }, ct);
+        await content.ReadStarted.Task.WaitAsync(ct);
+        var complete = sut.CompleteAsync(new() { UploadId = init.UploadId }, ct);
+        try
+        {
+            Assert.False(complete.IsCompleted);
+        }
+        finally
+        {
+            content.Resume.SetResult();
+            await upload;
+            await complete;
+        }
+        await CreateProcessor().MergePartsAsync(init.UploadId, ct);
+        var status = await sut.GetStatusAsync(init.UploadId, ct);
+        Assert.Equal("xxllo", await File.ReadAllTextAsync(status!.PhysicalPath, ct));
+        Assert.Single(_queue.Items);
+    }
+
+    [Fact]
+    public async Task AbortAsync_DoesNotDeletePathsOutsideUploadDirectory()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, cancellationToken: ct);
+        await UploadPartAsync(sut, init.UploadId, 1, "he", ct);
+        var outsideDirectory = Path.Combine(_rootPath, "unrelated");
+        Directory.CreateDirectory(outsideDirectory);
+        var sentinelPath = Path.Combine(outsideDirectory, "keep.txt");
+        await File.WriteAllTextAsync(sentinelPath, "keep", ct);
+        Assert.Single(_sessions.Items).TempStoragePrefix = outsideDirectory;
+        Assert.Single(_parts.Items).StorageKey = sentinelPath;
+
+        await sut.AbortAsync(init.UploadId, ct);
+
+        Assert.Equal("keep", await File.ReadAllTextAsync(sentinelPath, ct));
+    }
+
+    [Theory]
+    [InlineData("init")]
+    [InlineData("part")]
+    [InlineData("status")]
+    [InlineData("complete")]
+    [InlineData("abort")]
+    public async Task MultipartOperations_EnforceTokenPermissions(string operation)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, cancellationToken: ct);
+        _currentTenant.Current.CanRead = false;
+        _currentTenant.Current.CanWrite = false;
+        await Assert.ThrowsAsync<TenantAccessDeniedException>(async () =>
+        {
+            switch (operation)
+            {
+                case "init": await InitAsync(sut, cancellationToken: ct); break;
+                case "part": await UploadPartAsync(sut, init.UploadId, 1, "he", ct); break;
+                case "status": await sut.GetStatusAsync(init.UploadId, ct); break;
+                case "complete": await sut.CompleteAsync(new() { UploadId = init.UploadId }, ct); break;
+                case "abort": await sut.AbortAsync(init.UploadId, ct); break;
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("too-many-parts")]
+    [InlineData("overflow")]
+    [InlineData("checksum")]
+    [InlineData("expired")]
+    [InlineData("non-utc")]
+    [InlineData("far-future")]
+    public async Task InitAsync_RejectsInvalidSessionMetadataWithoutPersisting(string scenario)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var request = new InitMultipartUploadRequestDto
+        {
+            TenantId = _tenantId, FileName = "hello.txt", FileSize = 5, PartSize = 2
+        };
+        switch (scenario)
+        {
+            case "too-many-parts": request.FileSize = 20001; break;
+            case "overflow": request.FileSize = long.MaxValue; break;
+            case "checksum": request.ExpectedChecksumSha256 = "invalid"; break;
+            case "expired": request.ExpiresAtUtc = DateTime.UtcNow.AddMinutes(-1); break;
+            case "non-utc": request.ExpiresAtUtc = DateTime.SpecifyKind(DateTime.UtcNow.AddHours(1), DateTimeKind.Local); break;
+            case "far-future": request.ExpiresAtUtc = DateTime.UtcNow.AddDays(8); break;
+        }
+
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => CreateService().InitAsync(request, ct));
+
+        Assert.Empty(_sessions.Items);
+    }
+
+    [Fact]
+    public void MultipartResponses_DoNotSerializePhysicalStoragePaths()
+    {
+        var status = System.Text.Json.JsonSerializer.Serialize(new MultipartUploadStatusDto
+        {
+            PhysicalPath = "private-path", TempStoragePrefix = "private-prefix"
+        });
+        var complete = System.Text.Json.JsonSerializer.Serialize(new CompleteMultipartUploadResultDto { PhysicalPath = "private-path" });
+        var part = System.Text.Json.JsonSerializer.Serialize(new UploadMultipartPartResultDto { StorageKey = "private-key" });
+
+        Assert.DoesNotContain("private-path", status);
+        Assert.DoesNotContain("private-prefix", status);
+        Assert.DoesNotContain("private-path", complete);
+        Assert.DoesNotContain("private-key", part);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cleanup_ExpiresPendingUploadAndRemovesOnlyItsTemporaryFiles(bool legacySession)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, cancellationToken: ct);
+        await UploadPartAsync(sut, init.UploadId, 1, "he", ct);
+        var session = Assert.Single(_sessions.Items);
+        var uploadDirectory = session.TempStoragePrefix;
+        session.ExpiresAtUtc = legacySession ? null : DateTime.UtcNow.AddMinutes(-1);
+        if (legacySession)
+        {
+            // Simulate an existing pre-expiry session through its persisted creation timestamp.
+            typeof(SCP.StorageFSC.Data.Models.EntityBase).GetProperty(nameof(session.CreatedUtc))!.SetValue(session, DateTime.UtcNow.AddDays(-2));
+        }
+        var unrelatedDirectory = Path.Combine(_rootPath, "unrelated");
+        Directory.CreateDirectory(unrelatedDirectory);
+        var sentinel = Path.Combine(unrelatedDirectory, "keep.txt");
+        await File.WriteAllTextAsync(sentinel, "keep", ct);
+        session.TempStoragePrefix = unrelatedDirectory;
+        var options = new SystemSettingsRuntimeOptions();
+        options.UpdateCleanup(new() { Enabled = true, InitialDelay = TimeSpan.Zero, Interval = TimeSpan.FromDays(1) });
+        await using var provider = new ServiceCollection()
+            .AddSingleton<IMultipartUploadSessionRepository>(_sessions)
+            .AddSingleton<IMultipartUploadPartRepository>(_parts)
+            .AddSingleton(CreateApplicationPaths())
+            .AddTransient<MultipartUploadExpirationService>()
+            .AddSingleton<Microsoft.Extensions.Logging.ILogger<MultipartUploadExpirationService>>(NullLogger<MultipartUploadExpirationService>.Instance)
+            .AddSingleton<SCP.StorageFSC.Data.Repositories.IBackgroundTaskRepository>(new CleanupBackgroundTaskRepository())
+            .BuildServiceProvider();
+        using var cleanup = new FileStorageCleanupBackgroundService(provider.GetRequiredService<IServiceScopeFactory>(),
+            options, NullLogger<FileStorageCleanupBackgroundService>.Instance);
+        await cleanup.StartAsync(ct);
+        await _sessions.CleanupFinished.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        await cleanup.StopAsync(ct);
+
+        Assert.Equal(MultipartUploadStatus.Expired, session.Status);
+        Assert.False(Directory.Exists(uploadDirectory));
+        Assert.Empty(_parts.Items);
+        Assert.Equal("keep", await File.ReadAllTextAsync(sentinel, ct));
+    }
+
+    [Fact]
+    public async Task Cleanup_PreservesTerminalSessionWhenTemporaryFilesCannotBeDeleted()
+    {
+        if (!OperatingSystem.IsWindows())
+            return; // Windows file sharing denies deletion while a reader holds the part open.
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, cancellationToken: ct);
+        await UploadPartAsync(sut, init.UploadId, 1, "he", ct);
+        var session = Assert.Single(_sessions.Items);
+        session.Status = MultipartUploadStatus.Failed;
+        session.FailedAtUtc = DateTime.UtcNow.AddDays(-60);
+        using var lockedPart = new FileStream(Assert.Single(_parts.Items).StorageKey, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var options = new SystemSettingsRuntimeOptions();
+        options.UpdateCleanup(new() { Enabled = true, InitialDelay = TimeSpan.Zero, Interval = TimeSpan.FromDays(1) });
+        await using var provider = new ServiceCollection()
+            .AddSingleton<IMultipartUploadSessionRepository>(_sessions)
+            .AddSingleton<IMultipartUploadPartRepository>(_parts)
+            .AddSingleton(CreateApplicationPaths())
+            .AddTransient<MultipartUploadExpirationService>()
+            .AddSingleton<Microsoft.Extensions.Logging.ILogger<MultipartUploadExpirationService>>(NullLogger<MultipartUploadExpirationService>.Instance)
+            .AddSingleton<SCP.StorageFSC.Data.Repositories.IBackgroundTaskRepository>(new CleanupBackgroundTaskRepository())
+            .BuildServiceProvider();
+        var logger = new CleanupCompletionLogger();
+        using var cleanup = new FileStorageCleanupBackgroundService(provider.GetRequiredService<IServiceScopeFactory>(),
+            options, logger);
+        await cleanup.StartAsync(ct);
+        await logger.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        await cleanup.StopAsync(ct);
+
+        Assert.Single(_sessions.Items);
+        Assert.Single(_parts.Items);
+    }
+
+    [Fact]
+    public async Task MultipartBackgroundProcessor_DoesNotPublishSessionThatExpiredWhileQueued()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sut = CreateService();
+        var init = await InitAsync(sut, cancellationToken: ct);
+        await UploadPartAsync(sut, init.UploadId, 1, "he", ct);
+        await UploadPartAsync(sut, init.UploadId, 2, "ll", ct);
+        await UploadPartAsync(sut, init.UploadId, 3, "o", ct);
+        await sut.CompleteAsync(new() { UploadId = init.UploadId }, ct);
+        var session = Assert.Single(_sessions.Items);
+        session.ExpiresAtUtc = DateTime.UtcNow.AddMinutes(-1);
+
+        await CreateProcessor().MergePartsAsync(init.UploadId, ct);
+
+        Assert.Equal(MultipartUploadStatus.Expired, session.Status);
+        Assert.False(Directory.Exists(Path.Combine(_rootPath, "data")));
+        Assert.False(Directory.Exists(session.TempStoragePrefix));
+        Assert.Empty(_parts.Items);
+    }
+
+    [Theory]
+    [InlineData(nameof(MultipartController.UploadPartByRoute))]
+    [InlineData(nameof(MultipartController.UploadPart))]
+    public async Task PartEndpoint_RejectsReadOnlyTokenBeforeBufferingRequest(string actionName)
+    {
+        _currentTenant.Current.CanWrite = false;
+        await using var provider = new ServiceCollection().AddSingleton(new SystemSettingsRuntimeOptions())
+            .AddSingleton<ITenantAuthorizationService>(new TenantAuthorizationService(_currentTenant, null!))
+            .BuildServiceProvider();
+        var factory = Assert.Single(typeof(MultipartController).GetMethod(actionName)!
+            .GetCustomAttributes(typeof(TypeFilterAttribute), true).Cast<TypeFilterAttribute>(),
+            attribute => typeof(IAsyncResourceFilter).IsAssignableFrom(attribute.ImplementationType));
+        var filter = Assert.IsAssignableFrom<IAsyncResourceFilter>(factory.CreateInstance(provider));
+        var context = new ResourceExecutingContext(new ActionContext(new DefaultHttpContext(), new(), new ActionDescriptor()), [], []);
+        var nextCalled = false;
+
+        await filter.OnResourceExecutionAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.FromResult(new ResourceExecutedContext(context, []));
+        });
+
+        Assert.False(nextCalled);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(context.Result).StatusCode);
+    }
+
+    [Fact]
+    public async Task NormalUpload_RejectsReadOnlyTokenBeforeBufferingRequest()
+    {
+        _currentTenant.Current.CanWrite = false;
+        await using var provider = new ServiceCollection()
+            .AddSingleton<ITenantAuthorizationService>(new TenantAuthorizationService(_currentTenant, null!))
+            .BuildServiceProvider();
+        var factory = Assert.Single(typeof(SCP.StorageFSC.Controllers.FileStorageController).GetMethod("Upload")!
+            .GetCustomAttributes(typeof(TypeFilterAttribute), true).Cast<TypeFilterAttribute>(),
+            attribute => typeof(IAsyncResourceFilter).IsAssignableFrom(attribute.ImplementationType));
+        var filter = Assert.IsAssignableFrom<IAsyncResourceFilter>(factory.CreateInstance(provider));
+        var context = new ResourceExecutingContext(new ActionContext(new DefaultHttpContext(), new(), new ActionDescriptor()), [], []);
+        var nextCalled = false;
+
+        await filter.OnResourceExecutionAsync(context, () =>
+        {
+            nextCalled = true;
+            return Task.FromResult(new ResourceExecutedContext(context, []));
+        });
+
+        Assert.False(nextCalled);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(context.Result).StatusCode);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_rootPath))
@@ -178,7 +606,10 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
             MaxPartSizeBytes = 10
         });
 
-        return new FileStorageMultipartService(
+        var provider = new ServiceCollection()
+            .AddSingleton<ITenantAuthorizationService>(new TenantAuthorizationService(_currentTenant, null!))
+            .BuildServiceProvider();
+        return ActivatorUtilities.CreateInstance<FileStorageMultipartService>(provider,
             _sessions,
             _parts,
             _queue,
@@ -255,9 +686,56 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         return Convert.ToHexString(SHA256.HashData(bytes));
     }
 
+    private sealed class CleanupCompletionLogger : Microsoft.Extensions.Logging.ILogger<FileStorageCleanupBackgroundService>
+    {
+        public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId,
+            TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Information)
+                Completed.TrySetResult();
+        }
+    }
+
+    private sealed class CleanupBackgroundTaskRepository : SCP.StorageFSC.Data.Repositories.IBackgroundTaskRepository
+    {
+        public Task<int> DeleteCompletedOlderThanAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<Guid> InsertIfNotExistsAsync(SCP.StorageFSC.Data.Models.BackgroundTask task, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<SCP.StorageFSC.Data.Models.BackgroundTask?> GetByTaskIdAsync(Guid taskId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<SCP.StorageFSC.Data.Models.BackgroundTask>> GetActiveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<SCP.StorageFSC.Data.Models.BackgroundTask>> GetCompletedAsync(int limit = 100, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> MarkRunningAsync(Guid taskId, DateTime startedAtUtc, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> MarkCompletedAsync(Guid taskId, DateTime completedAtUtc, string? resultSummary = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> MarkFailedAsync(Guid taskId, DateTime failedAtUtc, string errorMessage, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> MarkCanceledAsync(Guid taskId, DateTime canceledAtUtc, string? resultSummary = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> ExistsActiveAsync(short type, Guid? tenantId, Guid? valueId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class PausedReadStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public TaskCompletionSource ReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ReadStarted.TrySetResult();
+            await Resume.Task.WaitAsync(cancellationToken);
+            return await base.ReadAsync(buffer, cancellationToken);
+        }
+    }
+
+    private sealed class TestCurrentTenantAccessor : ICurrentTenantAccessor
+    {
+        public CurrentTenantContext Current { get; } = new() { CanRead = true, CanWrite = true, CanDelete = true };
+        public CurrentTenantContext GetRequired() => Current;
+    }
+
     private sealed class InMemoryMultipartUploadSessionRepository : IMultipartUploadSessionRepository
     {
         private readonly List<MultipartUploadSession> _items = [];
+        public TaskCompletionSource CleanupFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public IReadOnlyList<MultipartUploadSession> Items => _items;
 
         public Task<Guid> InsertAsync(MultipartUploadSession session, CancellationToken cancellationToken = default)
@@ -285,8 +763,7 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
         {
             return Task.FromResult<IReadOnlyList<MultipartUploadSession>>(
                 _items.Where(session =>
-                    session.ExpiresAtUtc.HasValue &&
-                    session.ExpiresAtUtc.Value <= utcNow &&
+                    (session.ExpiresAtUtc ?? session.CreatedUtc.AddHours(24)) <= utcNow &&
                     session.Status is MultipartUploadStatus.Created or MultipartUploadStatus.Uploading).ToList());
         }
 
@@ -351,6 +828,7 @@ public sealed class FileStorageMultipartServiceTests : IDisposable
                     or MultipartUploadStatus.Expired) &&
                 (session.CompletedAtUtc ?? session.FailedAtUtc ?? session.UpdatedUtc ?? session.CreatedUtc) < cutoffUtc);
 
+            CleanupFinished.TrySetResult();
             return Task.FromResult(removed);
         }
     }

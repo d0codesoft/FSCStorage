@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using scp.filestorage.Common;
 using scp.filestorage.Services;
 using SCP.StorageFSC.Data.Dto;
 using SCP.StorageFSC.InterfacesService;
@@ -30,9 +31,10 @@ namespace SCP.StorageFSC.Controllers
         /// Upload file for current tenant
         /// </summary>
         [HttpPost]
+        [TypeFilter(typeof(FileUploadAuthorizationFilter))]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
-        [RequestSizeLimit(long.MaxValue)]
-        [RequestFormLimits(MultipartBodyLengthLimit = long.MaxValue)]
+        [RequestSizeLimit(FileUploadLimits.FormRequestBytes)]
+        [RequestFormLimits(MultipartBodyLengthLimit = FileUploadLimits.SingleFileBytes)]
         public async Task<IActionResult> Upload(
             [FromForm(Name = "file")] IFormFile? file,
             [FromForm] string? category,
@@ -41,6 +43,9 @@ namespace SCP.StorageFSC.Controllers
         {
             if (file == null || file.Length == 0)
                 return BadRequest(Error("ValidationError", "File is required."));
+
+            if (file.Length > FileUploadLimits.SingleFileBytes)
+                return StatusCode(StatusCodes.Status413PayloadTooLarge, Error("FileTooLarge", "Use multipart upload for files larger than 128 MiB."));
 
             await using var stream = file.OpenReadStream();
 

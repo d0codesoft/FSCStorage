@@ -4,15 +4,19 @@
 </div>
 
 <RadzenPanelMenu class="app-menu">
-    <RadzenPanelMenuItem Text="Statistics" Icon="monitoring" Path="/" Match="NavLinkMatch.All" />
-    <RadzenPanelMenuItem Text="Users" Icon="group" Path="/users" />
+    <AuthorizeView Roles="Admin">
+        <RadzenPanelMenuItem Text="Overview" Icon="monitoring" Path="/" Match="NavLinkMatch.All" />
+        <RadzenPanelMenuItem Text="Users" Icon="group" Path="/users" />
+    </AuthorizeView>
     <RadzenPanelMenuItem Text="Tenants" Icon="apartment" Path="/tenants" />
     <RadzenPanelMenuItem Text="Files" Icon="description" Path="/tenant-files" />
-    <RadzenPanelMenuItem Text="Background tasks" Icon="fact_check" Path="/tasks" />
-    <RadzenPanelMenuItem Text="Settings" Icon="tune" Path="/settings" />
+    <AuthorizeView Roles="Admin">
+        <RadzenPanelMenuItem Text="Tasks" Icon="fact_check" Path="/tasks" />
+        <RadzenPanelMenuItem Text="Settings" Icon="tune" Path="/settings" />
+    </AuthorizeView>
 </RadzenPanelMenu>
 
 <div class="sidebar-foot">
-    <div class="sidebar-foot__label">API guarded</div>
-    <div class="sidebar-foot__text">Admin token required</div>
+    <div class="sidebar-foot__label">Your storage workspace</div>
+    <div class="sidebar-foot__text">Files organized by tenant</div>
 </div>

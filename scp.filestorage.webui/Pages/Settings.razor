@@ -9,7 +9,7 @@
         <h1>System settings</h1>
         <p>Runtime limits, cleanup cadence, multipart upload bounds, and logging.</p>
     </div>
-    <RadzenButton Text="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
+    <RadzenButton title="Refresh" aria-label="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
 </div>
 
 @if (!string.IsNullOrWhiteSpace(statusMessage))
@@ -114,7 +114,7 @@ else
                 </div>
 
                 <div class="button-row">
-                    <RadzenButton ButtonType="ButtonType.Submit" Text="Save settings" Icon="save" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
+                    <RadzenButton ButtonType="ButtonType.Submit" title="Save settings" aria-label="Save settings" Icon="save" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
                 </div>
             </EditForm>
         </RadzenCard>
@@ -122,7 +122,7 @@ else
 
     <section class="data-section">
         <h2>Stored values</h2>
-        <RadzenDataGrid Data="@settings" TItem="SystemSettingViewModel" AllowSorting="true" class="app-grid">
+        <RadzenDataGrid Data="@settings" TItem="SystemSettingViewModel" AllowPaging="true" PageSize="15" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple" class="app-grid">
             <Columns>
                 <RadzenDataGridColumn TItem="SystemSettingViewModel" Title="Name" Property="Name">
                     <Template Context="setting">

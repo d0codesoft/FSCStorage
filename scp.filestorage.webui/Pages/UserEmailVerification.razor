@@ -11,8 +11,8 @@
         <p>@(user?.UserName ?? "User")</p>
     </div>
     <div class="button-row">
-        <RadzenButton Text="Back" Icon="arrow_back" Click="@BackToUser" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
-        <RadzenButton Text="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
+        <RadzenButton title="Back" aria-label="Back" Icon="arrow_back" Click="@BackToUser" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
+        <RadzenButton title="Refresh" aria-label="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
     </div>
 </div>
 
@@ -65,7 +65,7 @@ else
         {
             <RadzenStack Orientation="Orientation.Vertical" Gap="1rem">
                 <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" AlignItems="AlignItems.End" Wrap="FlexWrap.Wrap">
-                    <RadzenButton Text="Send verification email" Icon="outgoing_mail" ButtonStyle="ButtonStyle.Primary" Click="@SendAsync" Disabled="@isBusy" IsBusy="@isBusy" />
+                    <RadzenButton title="Send verification email" aria-label="Send verification email" Icon="outgoing_mail" ButtonStyle="ButtonStyle.Primary" Click="@SendAsync" Disabled="@isBusy" IsBusy="@isBusy" />
 
                     <RadzenStack Orientation="Orientation.Vertical" Gap="0.5rem">
                         <RadzenLabel Component="EmailCodeInput">
@@ -74,7 +74,7 @@ else
                         <RadzenTextBox Name="EmailCodeInput" @bind-Value="code" Disabled="@isBusy" MaxLength="12" Style="width: 14rem;" />
                     </RadzenStack>
 
-                    <RadzenButton Text="Confirm email" Icon="mark_email_read" ButtonStyle="ButtonStyle.Success" Click="@ConfirmAsync" Disabled="@(isBusy || string.IsNullOrWhiteSpace(code))" />
+                    <RadzenButton title="Confirm email" aria-label="Confirm email" Icon="mark_email_read" ButtonStyle="ButtonStyle.Success" Click="@ConfirmAsync" Disabled="@(isBusy || string.IsNullOrWhiteSpace(code))" />
                 </RadzenStack>
             </RadzenStack>
         }

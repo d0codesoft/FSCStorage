@@ -32,8 +32,8 @@ namespace fsc_adm_cli.Infrastructure
                 throw new AdminConfException($"admin.conf could not be read because access was denied: {path}. {ex.Message}", ex);
             }
 
-            if (model is null || string.IsNullOrWhiteSpace(model.Key))
-                throw new AdminConfException($"admin.conf is invalid: {path}. Required setting 'Key' is missing or empty.");
+            if (model is null)
+                throw new AdminConfException($"admin.conf is invalid: {path}.");
 
             return model;
         }
@@ -41,5 +41,6 @@ namespace fsc_adm_cli.Infrastructure
 
     public sealed record AdminConfModel(
         [property: JsonPropertyName("Name")] string? Name,
-        [property: JsonPropertyName("Key")] string Key);
+        [property: JsonPropertyName("Key")] string? Key,
+        [property: JsonPropertyName("Password")] string? Password = null);
 }

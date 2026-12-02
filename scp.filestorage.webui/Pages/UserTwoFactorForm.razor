@@ -40,22 +40,22 @@ else if (status is not null)
                                    MaxLength="12"
                                    Style="width: 14rem;" />
                 </RadzenStack>
-                <RadzenButton Text="Add authenticator method"
+                <RadzenButton title="Add authenticator method" aria-label="Add authenticator method"
                               Icon="add"
                               ButtonStyle="ButtonStyle.Light"
                               Click="@BeginAuthenticatorSetupAsync"
                               Disabled="@isBusy" />
-                <RadzenButton Text="Confirm authenticator"
+                <RadzenButton title="Confirm authenticator" aria-label="Confirm authenticator"
                               Icon="verified"
                               ButtonStyle="ButtonStyle.Primary"
                               Click="@ConfirmAuthenticatorAsync"
                               Disabled="@(isBusy || string.IsNullOrWhiteSpace(authenticatorCode))" />
-                <RadzenButton Text="Add email method"
+                <RadzenButton title="Add email method" aria-label="Add email method"
                               Icon="alternate_email"
                               ButtonStyle="ButtonStyle.Light"
                               Click="@AddEmailMethodAsync"
                               Disabled="@isBusy" />
-                <RadzenButton Text="Verify email"
+                <RadzenButton title="Verify email" aria-label="Verify email"
                               Icon="mark_email_read"
                               ButtonStyle="ButtonStyle.Info"
                               Click="@OpenEmailVerification"
@@ -98,14 +98,14 @@ else if (status is not null)
         </div>
 
         <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" Wrap="FlexWrap.Wrap">
-            <RadzenButton Text="Save 2FA preferences" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="@SavePreferencesAsync" Disabled="@isBusy" IsBusy="@isBusy" />
-            <RadzenButton Text="@(status.TwoFactorEnabled ? "Disable 2FA" : "Enable 2FA")"
+            <RadzenButton title="Save 2FA preferences" aria-label="Save 2FA preferences" Icon="save" ButtonStyle="ButtonStyle.Primary" Click="@SavePreferencesAsync" Disabled="@isBusy" IsBusy="@isBusy" />
+            <RadzenButton title="@(status.TwoFactorEnabled ? "Disable 2FA" : "Enable 2FA")" aria-label="@(status.TwoFactorEnabled ? "Disable 2FA" : "Enable 2FA")"
                           Icon="@(status.TwoFactorEnabled ? "block" : "check_circle")"
                           ButtonStyle="@(status.TwoFactorEnabled ? ButtonStyle.Warning : ButtonStyle.Success)"
                           Click="@ToggleTwoFactorAsync"
                           Disabled="@(isBusy || (!status.TwoFactorEnabled && !HasActiveConfirmedMethod))" />
-            <RadzenButton Text="Reset 2FA" Icon="restart_alt" ButtonStyle="ButtonStyle.Danger" Click="@ResetTwoFactorAsync" Disabled="@isBusy" />
-            <RadzenButton Text="Regenerate recovery codes" Icon="key" ButtonStyle="ButtonStyle.Light" Click="@RegenerateRecoveryCodesAsync" Disabled="@isBusy" />
+            <RadzenButton title="Reset 2FA" aria-label="Reset 2FA" Icon="restart_alt" ButtonStyle="ButtonStyle.Danger" Click="@ResetTwoFactorAsync" Disabled="@isBusy" />
+            <RadzenButton title="Regenerate recovery codes" aria-label="Regenerate recovery codes" Icon="key" ButtonStyle="ButtonStyle.Light" Click="@RegenerateRecoveryCodesAsync" Disabled="@isBusy" />
         </RadzenStack>
 
         @if (recoveryCodes.Count > 0)

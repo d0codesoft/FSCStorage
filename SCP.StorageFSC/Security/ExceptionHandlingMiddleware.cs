@@ -49,6 +49,10 @@ namespace SCP.StorageFSC.Security
                     "DatabaseFailed",
                     "An internal data access error occurred.");
             }
+            catch (BadHttpRequestException ex)
+            {
+                await WriteProblemDetailsAsync(context, ex.StatusCode, "InvalidRequest", "The request body is invalid or exceeds its size limit.");
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Unhandled exception for request {Method} {Path}.", context.Request.Method, context.Request.Path);

@@ -10,6 +10,7 @@ namespace scp.filestorage.Data.Dto
         public long FileSize { get; set; }
         public string? ContentType { get; set; }
         public string? FinalChecksumSha256 { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
         public string PhysicalPath { get; set; } = string.Empty;
         public string RelativePath { get; set; } = string.Empty;
         public DateTime CompletedAtUtc { get; set; }

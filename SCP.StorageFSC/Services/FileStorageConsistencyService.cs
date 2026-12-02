@@ -1,4 +1,5 @@
 using SCP.StorageFSC;
+using scp.filestorage.Common;
 using SCP.StorageFSC.Data.Models;
 using SCP.StorageFSC.Data.Repositories;
 using System.Security.Cryptography;
@@ -144,11 +145,7 @@ namespace scp.filestorage.Services
 
         private string GetFullPhysicalPath(string relativePath)
         {
-            var normalized = relativePath
-                .Replace('/', Path.DirectorySeparatorChar)
-                .Replace('\\', Path.DirectorySeparatorChar);
-
-            return Path.Combine(_applicationPaths.DataPath, normalized);
+            return FileStoragePathBuilder.ResolveUnderRoot(_applicationPaths.DataPath, relativePath);
         }
 
         private static int CountIssues(

@@ -32,30 +32,17 @@ namespace scp.filestorage.Services.Auth
                     keyDirectory = Path.Combine(applicationPaths.BasePath, "DataProtectionKeys");
                 }
 
-                if (Directory.Exists(keyDirectory))
+                // Linux key material is unencrypted on disk; the containing directory must be private.
+                const UnixFileMode privateDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+                Directory.CreateDirectory(keyDirectory, privateDirectory);
+                if ((File.GetAttributes(keyDirectory) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("Data protection key directory must not be a symbolic link.");
+                File.SetUnixFileMode(keyDirectory, privateDirectory);
+                foreach (var keyFile in Directory.EnumerateFiles(keyDirectory))
                 {
-                    // Ensure the directory is writable
-                    try
-                    {
-                        using var testFile = File.Create(Path.Combine(keyDirectory, "test.tmp"));
-                        testFile.Close();
-                        File.Delete(testFile.Name);
-                    }
-                    catch
-                    {
-                        throw new InvalidOperationException($"The directory '{keyDirectory}' is not writable. Please specify a writable directory for data protection keys in the configuration.");
-                    }
-                }
-                else
-                {
-                    try
-                    {
-                        Directory.CreateDirectory(keyDirectory);
-                    }
-                    catch
-                    {
-                        throw new InvalidOperationException("Failed to create directory for data protection keys. Please specify a valid directory in the configuration.");
-                    }
+                    if ((File.GetAttributes(keyFile) & FileAttributes.ReparsePoint) != 0)
+                        throw new InvalidOperationException("Data protection keys must not be symbolic links.");
+                    File.SetUnixFileMode(keyFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 }
 
                 dataProtectionBuilder.PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));

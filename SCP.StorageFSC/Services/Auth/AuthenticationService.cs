@@ -105,7 +105,8 @@ namespace scp.filestorage.Services.Auth
                 };
             }
 
-            await RegisterSuccessfulPasswordAttemptAsync(user, request.IpAddress, cancellationToken);
+            if (!await RegisterSuccessfulPasswordAttemptAsync(user, request.IpAddress, cancellationToken))
+                return new LoginResult { Status = AuthLoginStatus.InvalidCredentials };
 
             if (user.MustChangePassword)
             {
@@ -151,18 +152,15 @@ namespace scp.filestorage.Services.Auth
 
                     if (authenticatorVerified)
                     {
-                        user.TwoFactorLastUsedUtc = DateTime.UtcNow;
-                        user.LastLoginUtc = DateTime.UtcNow;
-                        user.LastLoginIpAddress = request.IpAddress;
-                        user.MarkUpdated();
-
-                        await _userRepository.UpdateAsync(user, cancellationToken);
+                        if (!await _userRepository.RecordAuthenticationSuccessAsync(user.Id, user.SecurityStamp, true, true, request.IpAddress, cancellationToken))
+                            return new LoginResult { Status = AuthLoginStatus.InvalidCredentials };
 
                         var authenticatedRoles = await GetUserRoleNamesAsync(user.Id, cancellationToken);
 
                         return new LoginResult
                         {
                             Status = AuthLoginStatus.Success,
+                            SecurityStamp = user.SecurityStamp,
                             UserId = user.Id,
                             UserName = user.Name,
                             Roles = authenticatedRoles
@@ -214,6 +212,7 @@ namespace scp.filestorage.Services.Auth
                 {
                     UserId = user.Id,
                     ChallengeTokenHash = challengeTokenHash,
+                    SecurityStamp = user.SecurityStamp,
                     MethodType = twoFactorMethod.MethodType,
                     TwoFactorChallengeId = twoFactorChallengeId,
                     Status = UserLoginChallengeStatus.Pending,
@@ -241,6 +240,7 @@ namespace scp.filestorage.Services.Auth
             return new LoginResult
             {
                 Status = AuthLoginStatus.Success,
+                SecurityStamp = user.SecurityStamp,
                 UserId = user.Id,
                 UserName = user.Name,
                 Roles = roles
@@ -267,7 +267,7 @@ namespace scp.filestorage.Services.Auth
                 challengeTokenHash,
                 cancellationToken);
 
-            if (loginChallenge is null || loginChallenge.Status != UserLoginChallengeStatus.Pending)
+            if (loginChallenge is null || loginChallenge.Status != UserLoginChallengeStatus.Pending || loginChallenge.CompletedUtc is not null)
             {
                 return new VerifyTwoFactorResult
                 {
@@ -315,6 +315,9 @@ namespace scp.filestorage.Services.Auth
 
             var userStatus = ValidateUserForTwoFactor(user);
 
+            if (!string.Equals(loginChallenge.SecurityStamp, user.SecurityStamp, StringComparison.Ordinal))
+                return new VerifyTwoFactorResult { Status = TwoFactorVerifyStatus.InvalidChallenge };
+
             if (userStatus != TwoFactorVerifyStatus.Success)
             {
                 return new VerifyTwoFactorResult
@@ -343,16 +346,7 @@ namespace scp.filestorage.Services.Auth
 
             if (!verified)
             {
-                loginChallenge.FailedAttemptCount++;
-
-                if (loginChallenge.FailedAttemptCount >= loginChallenge.MaxFailedAttemptCount)
-                {
-                    loginChallenge.Status = UserLoginChallengeStatus.Blocked;
-                }
-
-                loginChallenge.MarkUpdated();
-
-                await _loginChallengeRepository.UpdateAsync(loginChallenge, cancellationToken);
+                await _loginChallengeRepository.RecordFailedAttemptAsync(loginChallenge.Id, cancellationToken);
 
                 return new VerifyTwoFactorResult
                 {
@@ -366,20 +360,20 @@ namespace scp.filestorage.Services.Auth
             loginChallenge.CompletedUtc = DateTime.UtcNow;
             loginChallenge.MarkUpdated();
 
-            await _loginChallengeRepository.UpdateAsync(loginChallenge, cancellationToken);
+            if (!await _loginChallengeRepository.UpdateAsync(loginChallenge, cancellationToken))
+            {
+                return new VerifyTwoFactorResult { Status = TwoFactorVerifyStatus.InvalidChallenge };
+            }
 
-            user.TwoFactorLastUsedUtc = DateTime.UtcNow;
-            user.LastLoginUtc = DateTime.UtcNow;
-            user.LastLoginIpAddress = request.IpAddress;
-            user.MarkUpdated();
-
-            await _userRepository.UpdateAsync(user, cancellationToken);
+            if (!await _userRepository.RecordAuthenticationSuccessAsync(user.Id, user.SecurityStamp, true, true, request.IpAddress, cancellationToken))
+                return new VerifyTwoFactorResult { Status = TwoFactorVerifyStatus.InvalidChallenge };
 
             var roles = await GetUserRoleNamesAsync(user.Id, cancellationToken);
 
             return new VerifyTwoFactorResult
             {
                 Status = TwoFactorVerifyStatus.Success,
+                SecurityStamp = user.SecurityStamp,
                 UserId = user.Id,
                 UserName = user.Name,
                 Roles = roles
@@ -392,13 +386,16 @@ namespace scp.filestorage.Services.Auth
         {
             ArgumentNullException.ThrowIfNull(request);
 
+            if (string.IsNullOrWhiteSpace(request.ChallengeToken) || string.IsNullOrWhiteSpace(request.Code))
+                return new VerifyTwoFactorResult { Status = TwoFactorVerifyStatus.InvalidChallenge };
+
             var challengeTokenHash = _hashService.HashSecret(request.ChallengeToken);
 
             var loginChallenge = await _loginChallengeRepository.GetByTokenHashAsync(
                 challengeTokenHash,
                 cancellationToken);
 
-            if (loginChallenge is null || loginChallenge.Status != UserLoginChallengeStatus.Pending)
+            if (loginChallenge is null || loginChallenge.Status != UserLoginChallengeStatus.Pending || loginChallenge.CompletedUtc is not null)
             {
                 return new VerifyTwoFactorResult
                 {
@@ -420,6 +417,9 @@ namespace scp.filestorage.Services.Auth
                 };
             }
 
+            if (loginChallenge.FailedAttemptCount >= loginChallenge.MaxFailedAttemptCount)
+                return new VerifyTwoFactorResult { Status = TwoFactorVerifyStatus.ChallengeBlocked };
+
             var user = await _userRepository.GetByIdAsync(loginChallenge.UserId, cancellationToken);
 
             if (user is null)
@@ -430,6 +430,12 @@ namespace scp.filestorage.Services.Auth
                 };
             }
 
+            var userStatus = ValidateUserForTwoFactor(user);
+            if (!string.Equals(loginChallenge.SecurityStamp, user.SecurityStamp, StringComparison.Ordinal))
+                return new VerifyTwoFactorResult { Status = TwoFactorVerifyStatus.InvalidChallenge };
+            if (userStatus != TwoFactorVerifyStatus.Success)
+                return new VerifyTwoFactorResult { Status = userStatus, UserId = user.Id, UserName = user.Name };
+
             var codeHash = _hashService.HashSecret(request.Code);
 
             var recoveryCode = await _recoveryCodeRepository.GetUnusedByHashAsync(
@@ -439,16 +445,7 @@ namespace scp.filestorage.Services.Auth
 
             if (recoveryCode is null)
             {
-                loginChallenge.FailedAttemptCount++;
-
-                if (loginChallenge.FailedAttemptCount >= loginChallenge.MaxFailedAttemptCount)
-                {
-                    loginChallenge.Status = UserLoginChallengeStatus.Blocked;
-                }
-
-                loginChallenge.MarkUpdated();
-
-                await _loginChallengeRepository.UpdateAsync(loginChallenge, cancellationToken);
+                await _loginChallengeRepository.RecordFailedAttemptAsync(loginChallenge.Id, cancellationToken);
 
                 return new VerifyTwoFactorResult
                 {
@@ -458,31 +455,32 @@ namespace scp.filestorage.Services.Auth
                 };
             }
 
-            await _recoveryCodeRepository.MarkUsedAsync(
+            var consumed = await _recoveryCodeRepository.MarkUsedAsync(
                 recoveryCode.Id,
                 DateTime.UtcNow,
                 request.IpAddress,
                 request.UserAgent,
                 cancellationToken);
 
+            if (!consumed)
+                return new VerifyTwoFactorResult { Status = TwoFactorVerifyStatus.InvalidCode };
+
             loginChallenge.Status = UserLoginChallengeStatus.Completed;
             loginChallenge.CompletedUtc = DateTime.UtcNow;
             loginChallenge.MarkUpdated();
 
-            await _loginChallengeRepository.UpdateAsync(loginChallenge, cancellationToken);
+            if (!await _loginChallengeRepository.UpdateAsync(loginChallenge, cancellationToken))
+                return new VerifyTwoFactorResult { Status = TwoFactorVerifyStatus.InvalidChallenge };
 
-            user.TwoFactorLastUsedUtc = DateTime.UtcNow;
-            user.LastLoginUtc = DateTime.UtcNow;
-            user.LastLoginIpAddress = request.IpAddress;
-            user.MarkUpdated();
-
-            await _userRepository.UpdateAsync(user, cancellationToken);
+            if (!await _userRepository.RecordAuthenticationSuccessAsync(user.Id, user.SecurityStamp, true, true, request.IpAddress, cancellationToken))
+                return new VerifyTwoFactorResult { Status = TwoFactorVerifyStatus.InvalidChallenge };
 
             var roles = await GetUserRoleNamesAsync(user.Id, cancellationToken);
 
             return new VerifyTwoFactorResult
             {
                 Status = TwoFactorVerifyStatus.Success,
+                SecurityStamp = user.SecurityStamp,
                 UserId = user.Id,
                 UserName = user.Name,
                 Roles = roles
@@ -548,6 +546,7 @@ namespace scp.filestorage.Services.Auth
                 existingMethod.IsConfirmed = false;
                 existingMethod.IsDefault = true;
                 existingMethod.SecretEncrypted = protectedSecret;
+                existingMethod.LastUsedTimeStep = null;
                 existingMethod.ConfirmedUtc = null;
                 existingMethod.MarkUpdated();
 
@@ -589,29 +588,14 @@ namespace scp.filestorage.Services.Auth
 
             var secret = _secretProtector.Unprotect(method.SecretEncrypted);
 
-            if (!_totpService.VerifyCode(secret, code))
+            if (!_totpService.VerifyCode(secret, code, out var timeStep))
                 return TwoFactorSetupStatus.InvalidCode;
 
-            method.IsEnabled = true;
-            method.IsConfirmed = true;
-            method.IsDefault = true;
-            method.ConfirmedUtc = DateTime.UtcNow;
-            method.FailedAttemptCount = 0;
-            method.LockedUntilUtc = null;
-            method.MarkUpdated();
-
-            await _twoFactorMethodRepository.UpdateAsync(method, cancellationToken);
-
-            user.TwoFactorEnabled = true;
-            user.TwoFactorRequiredForEveryLogin = true;
-            user.PreferredTwoFactorMethod = TwoFactorMethodType.AuthenticatorApp;
-            user.TwoFactorEnabledUtc = DateTime.UtcNow;
-            user.SecurityStamp = Guid.NewGuid().ToString("N");
-            user.MarkUpdated();
-
-            await _userRepository.UpdateAsync(user, cancellationToken);
-
-            return TwoFactorSetupStatus.Success;
+            return await _twoFactorMethodRepository.TryConfirmAuthenticatorAsync(
+                user.Id, user.SecurityStamp, method.Id, method.RowVersion, timeStep,
+                Guid.NewGuid().ToString("N"), cancellationToken)
+                ? TwoFactorSetupStatus.Success
+                : TwoFactorSetupStatus.SecurityStateChanged;
         }
 
         public async Task<bool> DisableTwoFactorAsync(
@@ -623,23 +607,8 @@ namespace scp.filestorage.Services.Auth
             if (user is null)
                 return false;
 
-            var methods = await _twoFactorMethodRepository.GetByUserIdAsync(user.Id, cancellationToken);
-
-            foreach (var method in methods)
-            {
-                method.IsEnabled = false;
-                method.IsDefault = false;
-                method.MarkUpdated();
-
-                await _twoFactorMethodRepository.UpdateAsync(method, cancellationToken);
-            }
-
-            user.TwoFactorEnabled = false;
-            user.TwoFactorLastUsedUtc = null;
-            user.SecurityStamp = Guid.NewGuid().ToString("N");
-            user.MarkUpdated();
-
-            return await _userRepository.UpdateAsync(user, cancellationToken);
+            return await _twoFactorMethodRepository.TryDisableForUserAsync(
+                user.Id, user.SecurityStamp, Guid.NewGuid().ToString("N"), cancellationToken);
         }
 
         public async Task<bool> LockUserAsync(
@@ -652,12 +621,8 @@ namespace scp.filestorage.Services.Auth
             if (user is null)
                 return false;
 
-            user.IsLocked = true;
-            user.LockedUntilUtc = lockedUntilUtc;
-            user.SecurityStamp = Guid.NewGuid().ToString("N");
-            user.MarkUpdated();
-
-            return await _userRepository.UpdateAsync(user, cancellationToken);
+            return await _userRepository.TrySetLockStateAsync(user.Id, user.SecurityStamp,
+                true, lockedUntilUtc, Guid.NewGuid().ToString("N"), cancellationToken);
         }
 
         public async Task<bool> UnlockUserAsync(
@@ -669,14 +634,8 @@ namespace scp.filestorage.Services.Auth
             if (user is null)
                 return false;
 
-            user.IsLocked = false;
-            user.LockedUntilUtc = null;
-            user.FailedLoginCount = 0;
-            user.LastFailedLoginUtc = null;
-            user.SecurityStamp = Guid.NewGuid().ToString("N");
-            user.MarkUpdated();
-
-            return await _userRepository.UpdateAsync(user, cancellationToken);
+            return await _userRepository.TrySetLockStateAsync(user.Id, user.SecurityStamp,
+                false, null, Guid.NewGuid().ToString("N"), cancellationToken);
         }
 
         public async Task<bool> ChangePasswordAsync(
@@ -693,13 +652,9 @@ namespace scp.filestorage.Services.Auth
             if (!_passwordHashService.VerifyPassword(user, currentPassword))
                 return false;
 
-            user.PasswordHash = _passwordHashService.HashPassword(user, newPassword);
-            user.PasswordChangedUtc = DateTime.UtcNow;
-            user.MustChangePassword = false;
-            user.SecurityStamp = Guid.NewGuid().ToString("N");
-            user.MarkUpdated();
-
-            return await _userRepository.UpdateAsync(user, cancellationToken);
+            var passwordHash = _passwordHashService.HashPassword(user, newPassword);
+            return await _userRepository.TryChangePasswordAsync(user.Id, user.SecurityStamp,
+                passwordHash, Guid.NewGuid().ToString("N"), cancellationToken);
         }
 
         public Task<IReadOnlyList<Role>> GetUserRolesAsync(
@@ -755,47 +710,21 @@ namespace scp.filestorage.Services.Auth
             return TwoFactorVerifyStatus.Success;
         }
 
-        private async Task RegisterFailedPasswordAttemptAsync(
+        private Task<bool> RegisterFailedPasswordAttemptAsync(
             User user,
             CancellationToken cancellationToken)
         {
-            user.FailedLoginCount++;
-            user.LastFailedLoginUtc = DateTime.UtcNow;
-
-            if (user.FailedLoginCount >= MaxFailedPasswordAttempts)
-            {
-                user.IsLocked = true;
-                user.LockedUntilUtc = DateTime.UtcNow.Add(UserLockoutDuration);
-            }
-
-            user.MarkUpdated();
-
-            await _userRepository.UpdateAsync(user, cancellationToken);
+            return _userRepository.RecordPasswordFailureAsync(user.Id, user.SecurityStamp, MaxFailedPasswordAttempts, DateTime.UtcNow.Add(UserLockoutDuration), cancellationToken);
         }
 
-        private async Task RegisterSuccessfulPasswordAttemptAsync(
+        private Task<bool> RegisterSuccessfulPasswordAttemptAsync(
             User user,
             string? ipAddress,
             CancellationToken cancellationToken)
         {
-            user.FailedLoginCount = 0;
-            user.LastFailedLoginUtc = null;
-
-            if (user.IsLocked && user.LockedUntilUtc is not null && user.LockedUntilUtc <= DateTime.UtcNow)
-            {
-                user.IsLocked = false;
-                user.LockedUntilUtc = null;
-            }
-
-            if (!user.TwoFactorEnabled || !user.TwoFactorRequiredForEveryLogin)
-            {
-                user.LastLoginUtc = DateTime.UtcNow;
-                user.LastLoginIpAddress = ipAddress;
-            }
-
-            user.MarkUpdated();
-
-            await _userRepository.UpdateAsync(user, cancellationToken);
+            var completeLogin = (!user.TwoFactorEnabled || !user.TwoFactorRequiredForEveryLogin) &&
+                !user.MustChangePassword && (user.PasswordExpiresUtc is null || user.PasswordExpiresUtc > DateTime.UtcNow);
+            return _userRepository.RecordAuthenticationSuccessAsync(user.Id, user.SecurityStamp, completeLogin, false, ipAddress, cancellationToken);
         }
 
         private async Task<UserTwoFactorMethod?> ResolveTwoFactorMethodAsync(
@@ -853,31 +782,14 @@ namespace scp.filestorage.Services.Auth
 
             var secret = _secretProtector.Unprotect(method.SecretEncrypted);
 
-            var verified = _totpService.VerifyCode(secret, code);
+            var verified = _totpService.VerifyCode(secret, code, out var timeStep);
 
             if (verified)
             {
-                method.FailedAttemptCount = 0;
-                method.LastFailedAttemptUtc = null;
-                method.LastUsedUtc = DateTime.UtcNow;
-                method.MarkUpdated();
-
-                await _twoFactorMethodRepository.UpdateAsync(method, cancellationToken);
-
-                return true;
+                return await _twoFactorMethodRepository.TryUseTimeStepAsync(method.Id, method.SecretEncrypted, timeStep, cancellationToken);
             }
 
-            method.FailedAttemptCount++;
-            method.LastFailedAttemptUtc = DateTime.UtcNow;
-
-            if (method.FailedAttemptCount >= 5)
-            {
-                method.LockedUntilUtc = DateTime.UtcNow.AddMinutes(15);
-            }
-
-            method.MarkUpdated();
-
-            await _twoFactorMethodRepository.UpdateAsync(method, cancellationToken);
+            await _twoFactorMethodRepository.RecordFailedAttemptAsync(method.Id, cancellationToken);
 
             return false;
         }

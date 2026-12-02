@@ -1,4 +1,4 @@
-﻿<Project Sdk="WixToolset.Sdk/7.0.0">
+<Project Sdk="WixToolset.Sdk/7.0.1">
   <PropertyGroup>
     <OutputName>FSCStorage</OutputName>
     <OutputType>Package</OutputType>
@@ -10,8 +10,8 @@
     <DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(PublishOutput)</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="WixToolset.UI.wixext" Version="7.0.0" />
-    <PackageReference Include="WixToolset.Util.wixext" Version="7.0.0" />
+    <PackageReference Include="WixToolset.UI.wixext" Version="7.0.1" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="7.0.1" />
   </ItemGroup>
   <Target Name="PublishFscStorage" BeforeTargets="BeforeBuild">
     <RemoveDir Directories="$(PublishOutput)" />

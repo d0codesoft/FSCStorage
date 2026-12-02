@@ -18,7 +18,7 @@ namespace SCP.StorageFSC.Security
         public static CurrentTenantContext GetRequiredCurrentTenant(this HttpContext httpContext)
         {
             return httpContext.GetCurrentTenant()
-                   ?? throw new InvalidOperationException("Current tenant context is not available.");
+                   ?? throw new SCP.StorageFSC.Services.TenantAccessDeniedException("Current tenant context is not available.");
         }
     }
 }

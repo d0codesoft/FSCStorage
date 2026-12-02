@@ -9,6 +9,7 @@ namespace scp.filestorage.Data.Repositories
         Task<UserLoginChallenge?> GetByTokenHashAsync(string challengeTokenHash, CancellationToken cancellationToken = default);
         Task<IReadOnlyList<UserLoginChallenge>> GetPendingByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
         Task<bool> UpdateAsync(UserLoginChallenge challenge, CancellationToken cancellationToken = default);
+        Task<bool> RecordFailedAttemptAsync(Guid id, CancellationToken cancellationToken = default);
         Task<bool> DeleteExpiredAsync(DateTime utcNow, CancellationToken cancellationToken = default);
     }
 }

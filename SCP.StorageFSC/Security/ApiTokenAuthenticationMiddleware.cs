@@ -125,7 +125,7 @@ namespace SCP.StorageFSC.Security
             var isAdmin = token.IsAdmin;
             var currentTenant = await ResolveTenantAsync(context, tenantRepository, isAdmin, token.TenantId);
 
-            if (currentTenant is null)
+            if (currentTenant is null || !currentTenant.IsActive)
                 return null;
 
             var contextTenant = new CurrentTenantContext

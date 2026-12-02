@@ -41,9 +41,9 @@
     <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.End" Gap="0.75rem" Wrap="FlexWrap.Wrap">
         @if (Cancel.HasDelegate)
         {
-            <RadzenButton Text="Cancel" Icon="close" ButtonStyle="ButtonStyle.Light" Click="@CancelAsync" Disabled="@IsBusy" />
+            <RadzenButton title="Cancel" aria-label="Cancel" Icon="close" ButtonStyle="ButtonStyle.Light" Click="@CancelAsync" Disabled="@IsBusy" />
         }
-        <RadzenButton Text="@SubmitText" Icon="save" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Disabled="@IsBusy" IsBusy="@IsBusy" />
+        <RadzenButton title="@SubmitText" aria-label="@SubmitText" Icon="save" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Disabled="@IsBusy" IsBusy="@IsBusy" />
     </RadzenStack>
 </RadzenTemplateForm>
 

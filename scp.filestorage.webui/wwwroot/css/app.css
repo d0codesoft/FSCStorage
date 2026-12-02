@@ -542,3 +542,20 @@ h1:focus {
         display: none;
     }
 }
+
+/* Compact, accessible list tools and actions. */
+.list-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+.search-box { display: flex; align-items: center; gap: .65rem; padding: .65rem .9rem; background: var(--app-surface); border: 1px solid var(--rz-base-300); border-radius: .65rem; width: min(100%, 28rem); }
+.search-box input { border: 0; background: transparent; color: var(--app-text); width: 100%; min-width: 0; outline: none; font: inherit; }
+.search-box:focus-within { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+.list-count { color: var(--app-text-muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.button-row { flex-wrap: wrap; gap: .5rem; }
+.button-row .rz-button { min-width: 2.5rem; min-height: 2.5rem; }
+.rz-button:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--app-primary); outline-offset: 3px; }
+.app-grid .primary-cell { font-weight: 600; overflow-wrap: anywhere; }
+.app-grid .secondary-cell { font-size: .8rem; }
+.app-grid .rz-datatable-data tr:hover td { background: color-mix(in srgb, var(--app-primary) 4%, var(--app-surface)); }
+.page-heading { gap: 1rem; }
+.page-heading h1 { letter-spacing: -.025em; }
+.details-panel { border-radius: .85rem; }
+@media (max-width: 640px) { .list-toolbar { align-items: stretch; } .search-box { width: 100%; } .list-count { width: 100%; } .app-grid { overflow-x: auto; } }

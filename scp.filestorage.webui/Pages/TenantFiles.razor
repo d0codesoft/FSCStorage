@@ -12,8 +12,8 @@
         <p>@(selectedTenant is null ? "Select a tenant to browse stored files." : $"Files stored for {selectedTenant.Name}.")</p>
     </div>
     <div class="button-row">
-        <RadzenButton Text="Back" Icon="arrow_back" Click="@BackToTenants" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
-        <RadzenButton Text="Refresh" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
+        <RadzenButton title="Back to tenants" aria-label="Back to tenants" Icon="arrow_back" Click="@BackToTenants" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
+        <RadzenButton title="Refresh files" aria-label="Refresh files" Icon="refresh" Click="@LoadAsync" Disabled="@isBusy" ButtonStyle="ButtonStyle.Primary" />
     </div>
 </div>
 
@@ -34,13 +34,15 @@
                                 ValueChanged="@OnTenantChangedAsync"
                                 TextProperty="Name"
                                 ValueProperty="Id"
+                                AllowFiltering="true"
+                                FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
                                 Disabled="@isBusy"
                                 Style="width: 100%;" />
             </RadzenFormField>
-            <RadzenFormField Text="Name contains" class="file-filter-field">
-                <RadzenTextBox @bind-Value="nameFilter" @bind-Value:after="ApplyFilter" Disabled="@isBusy" Style="width: 100%;" />
+            <RadzenFormField Text="Search files" class="file-filter-field">
+                <input class="form-control" type="search" placeholder="Name, category or external key…" aria-label="Search files" @bind="nameFilter" @bind:event="oninput" disabled="@isBusy" />
             </RadzenFormField>
-            <RadzenButton Text="Clear" Icon="filter_alt_off" Click="@ClearFilter" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
+            <RadzenButton title="Clear filter" aria-label="Clear file filter" Icon="filter_alt_off" Click="@ClearFilter" Disabled="@isBusy" ButtonStyle="ButtonStyle.Light" />
         </div>
     </RadzenCard>
 </section>
@@ -71,7 +73,7 @@
                 <RadzenDataGridColumn TItem="StoredTenantFileViewModel" Title="File" Property="FileName">
                     <Template Context="file">
                         <div class="primary-cell">@file.FileName</div>
-                        <div class="secondary-cell">@file.FileGuid</div>
+                        <div class="secondary-cell">@(file.ContentType ?? "File")</div>
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="StoredTenantFileViewModel" Title="Size" Property="FileSize" TextAlign="TextAlign.Right">
@@ -122,7 +124,9 @@
         string.IsNullOrWhiteSpace(nameFilter)
             ? files ?? []
             : (files ?? [])
-                .Where(file => file.FileName.Contains(nameFilter.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Where(file => file.FileName.Contains(nameFilter.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                    (file.Category?.Contains(nameFilter.Trim(), StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (file.ExternalKey?.Contains(nameFilter.Trim(), StringComparison.OrdinalIgnoreCase) ?? false))
                 .ToList();
 
     protected override async Task OnParametersSetAsync()

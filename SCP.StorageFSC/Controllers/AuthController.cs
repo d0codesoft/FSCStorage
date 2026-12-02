@@ -14,6 +14,7 @@ namespace SCP.StorageFSC.Controllers
 {
     [ApiController]
     [Route("auth")]
+    [SameOriginRequest]
     public sealed class AuthController : ControllerBase
     {
         private readonly FscAuthenticationService _authenticationService;
@@ -70,7 +71,7 @@ namespace SCP.StorageFSC.Controllers
             if (!result.Succeeded || result.UserId is null)
                 return CreateLoginFailure(result.Status);
 
-            var principal = CreatePrincipal(result.UserId.Value, result.UserName, result.Roles);
+            var principal = CreatePrincipal(result.UserId.Value, result.UserName, result.Roles, result.SecurityStamp);
             await SignInAsync(principal, request.Remember);
 
             return Ok(ToMeResponse(principal));
@@ -133,7 +134,7 @@ namespace SCP.StorageFSC.Controllers
             if (!result.Succeeded || result.UserId is null)
                 return CreateTwoFactorFailure(result.Status);
 
-            var principal = CreatePrincipal(result.UserId.Value, result.UserName, result.Roles);
+            var principal = CreatePrincipal(result.UserId.Value, result.UserName, result.Roles, result.SecurityStamp);
             await SignInAsync(principal, remember);
 
             return Ok(ToMeResponse(principal));
@@ -210,12 +211,14 @@ namespace SCP.StorageFSC.Controllers
         internal static ClaimsPrincipal CreatePrincipal(
             Guid userId,
             string userName,
-            IReadOnlyList<string> roles)
+            IReadOnlyList<string> roles,
+            string securityStamp = "")
         {
             var claims = new List<Claim>
             {
                 new(ClaimTypes.NameIdentifier, userId.ToString()),
                 new(ClaimTypes.Name, userName),
+                new("security_stamp", securityStamp),
                 new("auth_type", AuthType.WebApp)
             };
 
@@ -238,12 +241,8 @@ namespace SCP.StorageFSC.Controllers
         {
             return status switch
             {
-                AuthLoginStatus.InvalidCredentials or AuthLoginStatus.UserNotFound =>
+                AuthLoginStatus.InvalidCredentials or AuthLoginStatus.UserNotFound or AuthLoginStatus.UserInactive or AuthLoginStatus.UserLocked =>
                     Unauthorized(ApiErrorResponse.Create(HttpContext, "InvalidCredentials", "Login or password is invalid.")),
-                AuthLoginStatus.UserInactive =>
-                    ForbidWithError("UserInactive", "User account is inactive."),
-                AuthLoginStatus.UserLocked =>
-                    ForbidWithError("UserLocked", "User account is locked."),
                 AuthLoginStatus.PasswordExpired =>
                     StatusCode(StatusCodes.Status403Forbidden, ApiErrorResponse.Create(HttpContext, "PasswordExpired", "Password is expired.")),
                 AuthLoginStatus.PasswordChangeRequired =>

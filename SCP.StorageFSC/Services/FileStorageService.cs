@@ -51,7 +51,7 @@ namespace SCP.StorageFSC.Services
             var current = _currentTenantAccessor.GetRequired();
             var tenantId = GetRequiredTenantId(current);
 
-            if (request.Content == Stream.Null)
+            if (request.Content is null || request.Content == Stream.Null)
             {
                 _logger.LogWarning(
                     "File content is null or empty. TenantId={TenantId}, FileName={FileName}",
@@ -81,6 +81,15 @@ namespace SCP.StorageFSC.Services
                     SaveFileStatus.ValidationError,
                     "validation.file_name_required",
                     "File name is required.");
+            }
+
+            try
+            {
+                request.FileName = FileStoragePathBuilder.NormalizeFileName(request.FileName);
+            }
+            catch (ArgumentException)
+            {
+                return SaveFileResult.Fail(SaveFileStatus.ValidationError, "validation.file_name_invalid", "File name is invalid.");
             }
 
             TenantFile? tenantFile = null;
@@ -154,6 +163,16 @@ namespace SCP.StorageFSC.Services
                 
                 return SaveFileResult.Ok(Map(tenantFile, storedFile));
             }
+            catch (InvalidDataException)
+            {
+                TryDeleteFile(tempPath);
+                return SaveFileResult.Fail(SaveFileStatus.ValidationError, "validation.file_too_large", "Use multipart upload for files larger than 128 MiB.");
+            }
+            catch (OperationCanceledException)
+            {
+                TryDeleteFile(tempPath);
+                throw;
+            }
             catch
             {
                 TryDeleteFile(tempPath);
@@ -176,7 +195,7 @@ namespace SCP.StorageFSC.Services
             if (!File.Exists(tempFilePath))
                 throw new FileNotFoundException($"Temporary file not found: {tempFilePath}", tempFilePath);
 
-            var safeFileName = Path.GetFileName(originalFileName);
+            var safeFileName = FileStoragePathBuilder.NormalizeFileName(originalFileName);
             var (sha256, crc32, fileSize) = await CalculateFileHashesAsync(
                 tempFilePath,
                 cancellationToken);
@@ -227,7 +246,7 @@ namespace SCP.StorageFSC.Services
             }
 
             var finalRelativePath = FileStoragePathBuilder.BuildStorageRelativePath(sha256, safeFileName);
-            var finalFullPath = Path.Combine(_options.DataPath, finalRelativePath);
+            var finalFullPath = FileStoragePathBuilder.ResolveUnderRoot(_options.DataPath, finalRelativePath);
 
             var finalDirectory = Path.GetDirectoryName(finalFullPath);
             if (!string.IsNullOrWhiteSpace(finalDirectory))
@@ -505,11 +524,7 @@ namespace SCP.StorageFSC.Services
 
         private string GetFullPhysicalPath(string relativePath)
         {
-            var normalized = relativePath
-                .Replace('/', Path.DirectorySeparatorChar)
-                .Replace('\\', Path.DirectorySeparatorChar);
-
-            return Path.Combine(_options.DataPath, normalized);
+            return FileStoragePathBuilder.ResolveUnderRoot(_options.DataPath, relativePath);
         }
 
         private bool TryDeleteFile(string path)
@@ -600,11 +615,16 @@ namespace SCP.StorageFSC.Services
                 bufferSize: buffer.Length,
                 useAsync: true))
             {
+                long written = 0;
                 while (true)
                 {
                     var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
                     if (read == 0)
                         break;
+
+                    if (read > FileUploadLimits.SingleFileBytes - written)
+                        throw new InvalidDataException("Single file upload size limit exceeded.");
+                    written += read;
 
                     var chunk = buffer.AsMemory(0, read);
 

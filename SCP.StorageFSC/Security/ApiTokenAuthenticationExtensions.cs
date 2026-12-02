@@ -1,6 +1,10 @@
 using scp.filestorage.Security;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using SCP.StorageFSC.Data.Dto;
+using scp.filestorage.Data.Repositories;
+using scp.filestorage.Data.Models;
+using Microsoft.AspNetCore.Authentication;
+using System.Security.Claims;
 
 namespace SCP.StorageFSC.Security
 {
@@ -29,6 +33,7 @@ namespace SCP.StorageFSC.Security
                     options.SlidingExpiration = true;
                     options.Events = new CookieAuthenticationEvents
                     {
+                        OnValidatePrincipal = ValidateCookiePrincipalAsync,
                         OnRedirectToLogin = context => WriteCookieChallengeAsync(context.HttpContext),
                         OnRedirectToAccessDenied = context => WriteCookieForbiddenAsync(context.HttpContext)
                     };
@@ -78,6 +83,44 @@ namespace SCP.StorageFSC.Security
         public static IApplicationBuilder UseApiTokenAuthentication(this IApplicationBuilder app)
         {
             return app.UseMiddleware<ApiTokenAuthenticationMiddleware>();
+        }
+
+        private static async Task ValidateCookiePrincipalAsync(CookieValidatePrincipalContext context)
+        {
+            if (!SameOriginRequestAttribute.IsAllowed(context.HttpContext.Request))
+            {
+                context.RejectPrincipal();
+                return;
+            }
+
+            var principal = context.Principal;
+            if (!Guid.TryParse(principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            {
+                context.RejectPrincipal();
+                return;
+            }
+
+            var users = context.HttpContext.RequestServices.GetRequiredService<IUserRepository>();
+            var user = await users.GetByIdAsync(userId, context.HttpContext.RequestAborted);
+            if (user is null || !user.IsActive ||
+                (user.IsLocked && (user.LockedUntilUtc is null || user.LockedUntilUtc > DateTime.UtcNow)) ||
+                user.MustChangePassword || user.PasswordExpiresUtc <= DateTime.UtcNow ||
+                string.IsNullOrEmpty(user.SecurityStamp) ||
+                !string.Equals(user.SecurityStamp, principal!.FindFirstValue("security_stamp"), StringComparison.Ordinal))
+            {
+                context.RejectPrincipal();
+                return;
+            }
+
+            var userRoles = context.HttpContext.RequestServices.GetRequiredService<IUserRoleRepository>();
+            var roles = await userRoles.GetRolesByUserIdAsync(userId, context.HttpContext.RequestAborted);
+            var allowedRoles = roles.Select(role => role.Name).ToHashSet(StringComparer.Ordinal);
+            if (roles.Any(role => string.Equals(role.Name, SystemRoles.Administrator, StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(role.Name, "Admin", StringComparison.OrdinalIgnoreCase)))
+                allowedRoles.Add("Admin");
+
+            if (!allowedRoles.SetEquals(principal!.FindAll(ClaimTypes.Role).Select(claim => claim.Value)))
+                context.RejectPrincipal();
         }
 
         private static Task WriteCookieChallengeAsync(HttpContext context)

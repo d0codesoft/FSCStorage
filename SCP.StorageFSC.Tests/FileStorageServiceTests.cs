@@ -115,6 +115,69 @@ public sealed class FileStorageServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveFileAsync_WhenStreamExceedsSingleUploadLimit_RejectsAndCleansTemporaryFile()
+    {
+        var sut = CreateService();
+        using var content = new OversizedStream();
+
+        var result = await sut.SaveFileAsync(new SaveFileRequest
+        {
+            FileName = "too-large.bin",
+            Content = content
+        }, TestContext.Current.CancellationToken);
+
+        Assert.False(result.Success);
+        Assert.Equal(SaveFileStatus.ValidationError, result.Status);
+        Assert.Empty(_storedFiles.Items);
+        Assert.Empty(_tenantFiles.Items);
+        Assert.Empty(Directory.EnumerateFiles(_dataPath, ".tmp_*"));
+        Assert.True(content.BytesRead <= 129L * 1024 * 1024);
+    }
+
+    [Theory]
+    [InlineData("../outside.txt")]
+    [InlineData("..\\outside.txt")]
+    public async Task OpenReadAsync_WhenStoredPathEscapesRoot_RejectsPath(string path)
+    {
+        var tenantFile = await InsertTenantFileAsync(false, TestContext.Current.CancellationToken);
+        var storedFile = Assert.Single(_storedFiles.Items);
+        storedFile.PhysicalPath = path;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService().OpenReadAsync(
+            tenantFile.FileGuid, TestContext.Current.CancellationToken));
+    }
+
+    private sealed class OversizedStream : Stream
+    {
+        private const long LengthToSend = 129L * 1024 * 1024;
+        public long BytesRead { get; private set; }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => BytesRead; set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = (int)Math.Min(count, LengthToSend - BytesRead);
+            buffer.AsSpan(offset, read).Clear();
+            BytesRead += read;
+            return read;
+        }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var read = (int)Math.Min(buffer.Length, LengthToSend - BytesRead);
+            buffer.Span[..read].Clear();
+            BytesRead += read;
+            return ValueTask.FromResult(read);
+        }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
     public async Task OpenReadAsync_WhenFileBelongsToCurrentTenant_ReturnsReadableContent()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

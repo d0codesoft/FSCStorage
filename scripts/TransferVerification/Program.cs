@@ -1,0 +1,188 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using FscStorage.Security;
+
+using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+var cancellationToken = timeout.Token;
+var root = Path.Combine(Path.GetTempPath(), "fsc-transfer-baseline-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(root);
+if (OperatingSystem.IsWindows())
+{
+    var security = new DirectorySecurity();
+    security.SetAccessRuleProtection(true, false);
+    using var identity = WindowsIdentity.GetCurrent();
+    foreach (var sid in new[] { identity.User!, new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
+        security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+    new DirectoryInfo(root).SetAccessControl(security);
+}
+var httpPort = FreePort();
+var httpsPort = FreePort();
+using var rsa = RSA.Create(2048);
+var certificateRequest = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+var names = new SubjectAlternativeNameBuilder();
+names.AddDnsName("localhost");
+names.AddIpAddress(IPAddress.Loopback);
+certificateRequest.CertificateExtensions.Add(names.Build());
+using var certificate = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+var pfxPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+var pfxPath = Path.Combine(root, "test.pfx");
+await using (var certificateFile = SecretFilePermissions.CreateNewFile(pfxPath))
+    await certificateFile.WriteAsync(certificate.Export(X509ContentType.Pfx, pfxPassword), cancellationToken);
+var storageRoot = Path.Combine(root, "storage");
+var configPath = Path.Combine(root, "appsettings.json");
+var configuration = new
+{
+    Paths = new { BasePath = storageRoot, LogsPath = "{Root}/logs", DataPath = "{Root}/data", TempPath = "{Root}/temp" },
+    ForwardedHeaders = new { Enabled = false },
+    Kestrel = new { Endpoints = new
+    {
+        Http = new { Url = $"http://127.0.0.1:{httpPort}" },
+        Https = new { Url = $"https://127.0.0.1:{httpsPort}", Certificate = new { Path = pfxPath, Password = pfxPassword } }
+    } }
+};
+await using (var configurationFile = SecretFilePermissions.CreateNewFile(configPath))
+    await JsonSerializer.SerializeAsync(configurationFile, configuration, cancellationToken: cancellationToken);
+var executable = Path.GetFullPath(args[0]);
+var start = new ProcessStartInfo(executable)
+{
+    UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(executable)!,
+    RedirectStandardOutput = true, RedirectStandardError = true
+};
+start.ArgumentList.Add("--config"); start.ArgumentList.Add(configPath);
+start.ArgumentList.Add("--base_dir"); start.ArgumentList.Add(storageRoot);
+start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+start.Environment["DOTNET_ENVIRONMENT"] = "Production";
+start.Environment["ASPNETCORE_TEMP"] = Path.Combine(root, "aspnet-temp");
+Directory.CreateDirectory(start.Environment["ASPNETCORE_TEMP"]!);
+using var process = Process.Start(start) ?? throw new InvalidOperationException("Server did not start.");
+var stdout = process.StandardOutput.ReadToEndAsync();
+var stderr = process.StandardError.ReadToEndAsync();
+var hash = certificate.GetCertHashString(HashAlgorithmName.SHA256);
+using var handler = new HttpClientHandler
+{
+    AllowAutoRedirect = false,
+    ServerCertificateCustomValidationCallback = (_, actual, _, _) => actual?.GetCertHashString(HashAlgorithmName.SHA256) == hash
+};
+using var client = new HttpClient(handler) { BaseAddress = new Uri($"https://localhost:{httpsPort}/"), Timeout = TimeSpan.FromMinutes(3) };
+try
+{
+    var ready = false;
+    for (var attempt = 0; attempt < 100; attempt++)
+    {
+        if (process.HasExited) throw new InvalidOperationException("Server exited during startup. Private logs: " + root);
+        try
+        {
+            using var probe = await client.GetAsync("auth/me", cancellationToken);
+            if (probe.StatusCode == HttpStatusCode.Unauthorized) { ready = true; break; }
+        }
+        catch (HttpRequestException) { }
+        await Task.Delay(100, cancellationToken);
+    }
+    Require(ready, "Server readiness");
+    using (var plain = await client.GetAsync($"http://127.0.0.1:{httpPort}/auth/me", cancellationToken))
+        Require(plain.StatusCode == HttpStatusCode.BadRequest, "HTTP must be rejected");
+    using var credentials = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(storageRoot, "admin.conf"), cancellationToken));
+    var login = credentials.RootElement.GetProperty("Name").GetString()!;
+    var password = credentials.RootElement.GetProperty("Password").GetString()!;
+    var key = credentials.RootElement.GetProperty("Key").GetString()!;
+    using (var signedIn = await client.PostAsJsonAsync("auth/login", new { Login = login, Password = password }, cancellationToken))
+        Require(signedIn.IsSuccessStatusCode, "Password login");
+    Require(handler.CookieContainer.GetCookies(client.BaseAddress).Cast<Cookie>().Any(cookie => cookie.Name == "__Host-FscStorage" && cookie.Secure && cookie.HttpOnly), "Secure cookie");
+    using (var settings = await client.GetAsync("ui-api/system-settings", cancellationToken))
+        Require(settings.IsSuccessStatusCode, "Administrator settings access");
+    using var tenants = await client.GetFromJsonAsync<JsonDocument>("ui-api/tenants", cancellationToken);
+    var tenant = tenants!.RootElement.EnumerateArray().First();
+    var tenantId = tenant.GetProperty("id").GetGuid();
+    var tenantGuid = tenant.GetProperty("tenantGuid").GetGuid();
+    client.DefaultRequestHeaders.Add("X-Api-Key", key);
+    client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantGuid.ToString());
+
+    var results = new List<object>();
+    long peakWorkingSet=0, peakPrivate=0, peakTemp=0, peakTempFiles=0;
+    using var monitorStop = new CancellationTokenSource();
+    var monitoring = Task.Run(async () => {
+        while (!monitorStop.IsCancellationRequested) {
+            try {
+                process.Refresh(); peakWorkingSet=Math.Max(peakWorkingSet,process.WorkingSet64); peakPrivate=Math.Max(peakPrivate,process.PrivateMemorySize64);
+                var tempFiles = new[]{Path.Combine(root,"aspnet-temp"),Path.Combine(storageRoot,"temp")}.Where(Directory.Exists).SelectMany(d=>Directory.EnumerateFiles(d,"*",SearchOption.AllDirectories)).ToArray();
+                peakTempFiles=Math.Max(peakTempFiles,tempFiles.Length); peakTemp=Math.Max(peakTemp,tempFiles.Sum(f=>new FileInfo(f).Length));
+                await Task.Delay(20,monitorStop.Token);
+            } catch(OperationCanceledException){break;} catch(IOException){} catch(InvalidOperationException){break;}
+        }
+    });
+    async Task Setting(string name,long value) {
+        using var response = await client.PutAsJsonAsync("ui-api/system-settings/FileTransferLimiter."+name,new { Value=value.ToString(System.Globalization.CultureInfo.InvariantCulture)},cancellationToken);
+        Require(response.IsSuccessStatusCode,"setting "+name);
+    }
+    async Task<(Guid Id,int Status,double Seconds,double SendSeconds,long Bytes)> Upload(string name,long size) {
+        var watch=Stopwatch.StartNew();
+        using var content = new TimedContent(size,watch);
+        using var uploadForm=new MultipartFormDataContent(); uploadForm.Add(content,"file",name+".bin");
+        using var response=await client.PostAsync("api/files",uploadForm,cancellationToken);
+        Guid id=Guid.Empty;
+        if(response.IsSuccessStatusCode){ using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken)); id=json.RootElement.GetProperty("file").GetProperty("fileGuid").GetGuid(); }
+        return (id,(int)response.StatusCode,watch.Elapsed.TotalSeconds,content.SendSeconds,size);
+    }
+    void Record(string scenario,long rate,int concurrency,long bytes,double seconds,object details) {
+        var row=new {scenario,configuredBytesPerSecond=rate,concurrency,payloadBytes=bytes,seconds,clientPayloadBytesPerSecond=bytes/seconds,protocol="HTTPS HTTP/1.1",details};
+        results.Add(row); Console.WriteLine(JsonSerializer.Serialize(row));
+    }
+    await Setting("MaxConcurrentUploads",4); await Setting("MaxConcurrentDownloads",20);
+    await Setting("UploadBytesPerSecond",512*1024); await Setting("DownloadBytesPerSecond",512*1024);
+    var low=await Upload("low",8*1024*1024); Record("single-upload-low",512*1024,1,low.Bytes,low.Seconds,new{status=low.Status,sendSeconds=low.SendSeconds});
+    var dw=Stopwatch.StartNew(); using(var response=await client.GetAsync("api/files/"+low.Id,HttpCompletionOption.ResponseHeadersRead,cancellationToken)){await response.Content.CopyToAsync(Stream.Null,cancellationToken);Record("single-download-low",512*1024,1,low.Bytes,dw.Elapsed.TotalSeconds,new{status=(int)response.StatusCode});}
+    await Setting("UploadBytesPerSecond",5*1024*1024); await Setting("DownloadBytesPerSecond",10*1024*1024);
+    var high=await Upload("high",32*1024*1024); Record("single-upload-high",5*1024*1024,1,high.Bytes,high.Seconds,new{status=high.Status,sendSeconds=high.SendSeconds});
+    dw.Restart(); var downloads=Enumerable.Range(0,4).Select(async _=>{using var response=await client.GetAsync("api/files/"+high.Id,HttpCompletionOption.ResponseHeadersRead,cancellationToken);await response.Content.CopyToAsync(Stream.Null,cancellationToken);return (int)response.StatusCode;}).ToArray(); var statuses=await Task.WhenAll(downloads);Record("four-downloads",10*1024*1024,4,high.Bytes*4,dw.Elapsed.TotalSeconds,new{statuses});
+    var uw=Stopwatch.StartNew();var uploads=await Task.WhenAll(Enumerable.Range(0,4).Select(i=>Upload("parallel"+i,8*1024*1024)));Record("four-uploads",5*1024*1024,4,uploads.Sum(u=>u.Bytes),uw.Elapsed.TotalSeconds,new{statuses=uploads.Select(u=>u.Status).ToArray(),sendSeconds=uploads.Select(u=>u.SendSeconds).ToArray()});
+    await Setting("MaxConcurrentUploads",1); await Setting("UploadBytesPerSecond",512*1024);
+    var active=Upload("active",8*1024*1024);await Task.Delay(1000,cancellationToken);
+    var rejected=await Upload("rejected",8*1024*1024);Record("occupied-upload-rejection",512*1024,2,rejected.Bytes,rejected.Seconds,new{status=rejected.Status,sendSeconds=rejected.SendSeconds});
+    await Setting("UploadBytesPerSecond",512*1024);
+    var reset=Upload("after-settings-reset",8*1024*1024);var resetResult=await reset;var activeResult=await active;
+    Record("settings-reset-admits-second",512*1024,2,resetResult.Bytes+activeResult.Bytes,Math.Max(resetResult.Seconds,activeResult.Seconds),new{statuses=new[]{activeResult.Status,resetResult.Status},activeSeconds=activeResult.Seconds,newSeconds=resetResult.Seconds,newSendSeconds=resetResult.SendSeconds});
+    monitorStop.Cancel(); await monitoring;
+    var report = new {timestampUtc=DateTime.UtcNow,executable,framework=System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,os=System.Runtime.InteropServices.RuntimeInformation.OSDescription,cpu=Environment.ProcessorCount,results,resources=new{peakWorkingSet,peakPrivate,peakTemp,peakTempFiles},measurementNotes=new[]{"Client payload bytes / full operation elapsed. Upload sendSeconds observes HttpContent serialization completion into transport, not server body consumption.","Baseline server lacks granted/body-byte metrics. Logical processing amplification is source audit; physical disk/wire throughput and managed allocations unavailable without ETW/EventPipe instrumentation.","Loopback pinned self-signed HTTPS, actual production Kestrel. Private isolated storage/config and ASPNETCORE_TEMP; no user data."}};
+    await File.WriteAllTextAsync(Path.Combine(root,"results.json"),JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));
+    Console.WriteLine("ARTIFACT_ROOT="+root);
+
+}
+finally
+{
+    if (!process.HasExited) process.Kill(entireProcessTree: true);
+    await process.WaitForExitAsync();
+    await File.WriteAllTextAsync(Path.Combine(root, "stdout.log"), await stdout);
+    await File.WriteAllTextAsync(Path.Combine(root, "stderr.log"), await stderr);
+}
+
+static void Require(bool condition, string check)
+{
+    if (!condition) throw new InvalidOperationException("Smoke check failed: " + check);
+}
+static int FreePort()
+{
+    var listener = new TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+    listener.Stop();
+    return port;
+}
+
+sealed class TimedContent(long length,Stopwatch watch):HttpContent {
+    public double SendSeconds {get;private set;}
+    protected override bool TryComputeLength(out long value){value=length;return true;}
+    protected override async Task SerializeToStreamAsync(Stream stream,TransportContext? context){
+        var buffer=new byte[64*1024];RandomNumberGenerator.Fill(buffer);long left=length;
+        while(left>0){var n=(int)Math.Min(buffer.Length,left);await stream.WriteAsync(buffer.AsMemory(0,n));left-=n;}
+        SendSeconds=watch.Elapsed.TotalSeconds;
+    }
+}

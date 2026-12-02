@@ -25,7 +25,7 @@
   <String Id="DataDirDlgBrowseButton" Value="Browse..." />
   <String Id="TransportDlgTitle" Value="Configure HTTP/HTTPS" />
   <String Id="TransportDlgDescription" Value="Choose how the service will accept connections." />
-  <String Id="TransportModeHttpOnly" Value="HTTP only" />
+  <String Id="TransportModeHttpOnly" Value="Local backend for HTTPS proxy" />
   <String Id="TransportModeExistingPfx" Value="HTTPS with existing PFX" />
   <String Id="TransportModeSelfSigned" Value="Generate self-signed certificate" />
   <String Id="TransportDlgExistingPfxPathLabel" Value="PFX file:" />
