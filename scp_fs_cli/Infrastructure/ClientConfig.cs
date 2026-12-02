@@ -14,5 +14,14 @@ namespace scp_fs_cli.Infrastructure
     public sealed record ClientConfig(
         [property: JsonPropertyName("serviceUrl")] string ServiceUrl,
         [property: JsonPropertyName("apiToken")] string ApiToken,
-        [property: JsonPropertyName("tenantId")] Guid TenantId);
+        [property: JsonPropertyName("tenantId")] Guid TenantId)
+    {
+        /// <summary>Gets the optional public tenant GUID used in the tenant selection header.</summary>
+        [JsonPropertyName("tenantGuid")]
+        public Guid? TenantGuid { get; init; }
+
+        /// <summary>Gets the optional SHA-256 fingerprint of the HTTPS server certificate to trust explicitly.</summary>
+        [JsonPropertyName("serverCertificateSha256")]
+        public string? ServerCertificateSha256 { get; init; }
+    }
 }

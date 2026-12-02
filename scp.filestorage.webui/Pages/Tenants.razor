@@ -43,6 +43,11 @@
                 <RadzenButton title="Close editor" aria-label="Close editor" Icon="close" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@CancelEdit" Disabled="@isBusy" />
             </div>
 
+            @if (editingTenantId is Guid tenantId)
+            {
+                <p class="secondary-cell">Tenant ID: @tenantId</p>
+            }
+
             <TenantEditorForm Model="@tenantEditor"
                               Users="@users"
                               ShowOwner="@(!editingTenantId.HasValue)"
@@ -70,6 +75,7 @@
                 <RadzenDataGridColumn TItem="TenantViewModel" Title="Tenant" Property="Name">
                     <Template Context="tenant">
                         <div class="primary-cell">@tenant.Name</div>
+                        <div class="secondary-cell">Tenant ID: @tenant.Id</div>
                     </Template>
                 </RadzenDataGridColumn>
                 <RadzenDataGridColumn TItem="TenantViewModel" Title="Status" Property="IsActive">

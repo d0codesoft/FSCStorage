@@ -5,6 +5,9 @@
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Extensions;
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 using SCP.StorageFSC.Data.Models;
 using SCP.StorageFSC.Data.Repositories;
 using scp.filestorage.Services;
@@ -280,6 +283,58 @@ namespace scp.filestorage.Controllers
         public Task<IActionResult> GetTenantTokensLegacy(Guid tenantId, CancellationToken cancellationToken)
         {
             return GetTenantTokens(tenantId, cancellationToken);
+        }
+
+        /// <summary>Downloads a client configuration for a verified secret using the current HTTPS service address.</summary>
+        /// <param name="tenantId">Tenant that owns the token.</param>
+        /// <param name="tokenId">Identifier of the selected token.</param>
+        /// <param name="request">Secret submitted in the request body.</param>
+        /// <param name="configuration">Deployment settings for the public client endpoint.</param>
+        /// <param name="cancellationToken">Token used to cancel the operation.</param>
+        /// <returns>A non-cacheable JSON attachment or an access error.</returns>
+        [HttpPost("tenants/{tenantId:guid}/api-tokens/{tokenId:guid}/client-config")]
+        [SameOriginRequest]
+        [RequestSizeLimit(8192)]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        [ApiExplorerSettings(IgnoreApi = true)]
+        public async Task<IActionResult> DownloadClientConfiguration(Guid tenantId, Guid tokenId,
+            [FromBody] ClientConfigurationRequest request, [FromServices] IConfiguration configuration,
+            CancellationToken cancellationToken)
+        {
+            if (!Request.IsHttps)
+                return Forbid();
+
+            Guid? tenantGuid;
+            try
+            {
+                tenantGuid = await _tenantStorageService.GetClientConfigurationTenantGuidAsync(tenantId, tokenId, request.ApiToken, cancellationToken);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
+            }
+
+            if (tenantGuid is null)
+                return BadRequest(ApiErrorResponse.Create(HttpContext, "ClientConfigurationUnavailable", "The token is unavailable for this tenant or the supplied secret does not match."));
+
+            var serviceUrl = UriHelper.BuildAbsolute(Request.Scheme, Request.Host, Request.PathBase, new PathString("/"));
+            var fingerprint = string.Equals(configuration["ClientConfiguration:ServiceUrl"]?.TrimEnd('/'), serviceUrl.TrimEnd('/'), StringComparison.Ordinal)
+                ? configuration["ClientConfiguration:ServerCertificateSha256"]
+                : null;
+            var clientConfig = new { serviceUrl, apiToken = request.ApiToken, tenantId, tenantGuid, serverCertificateSha256 = fingerprint };
+            return File(JsonSerializer.SerializeToUtf8Bytes(clientConfig, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+            }), "application/json", "client.conf");
+        }
+
+        /// <summary>Contains the full API token supplied to authorize an export.</summary>
+        public sealed class ClientConfigurationRequest
+        {
+            /// <summary>Gets the full token secret known by the caller.</summary>
+            [Required, StringLength(512)]
+            public string ApiToken { get; init; } = string.Empty;
         }
 
         /// <summary>Issues an API token with the requested scopes for a tenant selected by the route.</summary>

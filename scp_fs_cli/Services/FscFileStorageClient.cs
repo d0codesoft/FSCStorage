@@ -8,6 +8,9 @@ using Fsc.Client;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 
 namespace scp_fs_cli.Services
@@ -38,7 +41,7 @@ namespace scp_fs_cli.Services
         {
             var serviceUri = ClientTransportSecurity.GetServiceUri(config.ServiceUrl);
             Config = config;
-            var handler = messageHandler ?? ClientTransportSecurity.CreateHandler();
+            var handler = messageHandler ?? CreateHandler(config.ServerCertificateSha256);
 
             _httpClient = new HttpClient(handler)
             {
@@ -47,7 +50,34 @@ namespace scp_fs_cli.Services
             };
 
             _httpClient.DefaultRequestHeaders.Add(ApiKeyAuthenticationOptions.ApiKey, config.ApiToken);
+            if (config.TenantGuid is Guid tenantGuid && tenantGuid != Guid.Empty)
+                _httpClient.DefaultRequestHeaders.Add("X-Tenant-Id", tenantGuid.ToString());
             _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        }
+
+        /// <summary>Creates a TLS handler that can trust a pinned server certificate without an installed issuing CA.</summary>
+        /// <param name="certificateSha256">Expected SHA-256 certificate fingerprint in hexadecimal, optionally separated by colons.</param>
+        /// <returns>HTTPS handler with normal platform validation or the configured certificate pin.</returns>
+        /// <exception cref="ArgumentException">The configured fingerprint is not a 32-byte hexadecimal value.</exception>
+        private static HttpClientHandler CreateHandler(string? certificateSha256)
+        {
+            if (certificateSha256 is null)
+                return ClientTransportSecurity.CreateHandler();
+
+            var fingerprint = certificateSha256.Trim().Replace(":", string.Empty, StringComparison.Ordinal);
+            if (fingerprint.Length != 64 || !fingerprint.All(Uri.IsHexDigit))
+                throw new ArgumentException("client.config: serverCertificateSha256 must contain 64 hexadecimal digits.");
+
+            const X509ChainStatusFlags allowedChainErrors = X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain;
+            var handler = ClientTransportSecurity.CreateHandler();
+            handler.ServerCertificateCustomValidationCallback = (_, certificate, chain, errors) =>
+                certificate is not null
+                && string.Equals(fingerprint, certificate.GetCertHashString(HashAlgorithmName.SHA256), StringComparison.OrdinalIgnoreCase)
+                && (errors == SslPolicyErrors.None
+                    || (errors == SslPolicyErrors.RemoteCertificateChainErrors
+                        && chain?.ChainStatus is { Length: > 0 } status
+                        && status.All(entry => (entry.Status & ~allowedChainErrors) == 0)));
+            return handler;
         }
 
         /// <summary>Gets or sets the allowed number of retries for HTTP 429 read responses.</summary>

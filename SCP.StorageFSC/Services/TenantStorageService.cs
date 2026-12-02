@@ -12,6 +12,7 @@ using System.Security.Claims;
 using scp.filestorage.Data.Repositories;
 using scp.filestorage.Data.Models;
 using scp.filestorage.Services.Auth;
+using IApiTokenService = scp.filestorage.InterfacesService.IApiTokenService;
 
 namespace SCP.StorageFSC.Services
 {
@@ -22,6 +23,8 @@ namespace SCP.StorageFSC.Services
         private readonly ITenantRepository _tenantRepository;
         /// <summary>Repository supplying tenant API token metadata and updates.</summary>
         private readonly IApiTokenRepository _apiTokenRepository;
+        /// <summary>Applies the standard active-token and account checks to a presented secret.</summary>
+        private readonly IApiTokenService _apiTokenService;
         /// <summary>Repository used to resolve tenant owners and user information.</summary>
         private readonly IUserRepository _userRepository;
         /// <summary>Repository supplying tenant file associations.</summary>
@@ -38,6 +41,7 @@ namespace SCP.StorageFSC.Services
         /// <summary>Initializes tenant management with tenant, user, token, and file repositories.</summary>
         /// <param name="tenantRepository">Repository for tenant identities and ownership.</param>
         /// <param name="apiTokenRepository">Repository for tenant API token operations.</param>
+        /// <param name="apiTokenService">Validator for presented API token secrets.</param>
         /// <param name="userRepository">Repository for tenant owner information.</param>
         /// <param name="tenantFileRepository">Repository for tenant file associations.</param>
         /// <param name="storedFileRepository">Repository for backing storage metadata.</param>
@@ -47,6 +51,7 @@ namespace SCP.StorageFSC.Services
         public TenantStorageService(
             ITenantRepository tenantRepository,
             IApiTokenRepository apiTokenRepository,
+            IApiTokenService apiTokenService,
             IUserRepository userRepository,
             ITenantFileRepository tenantFileRepository,
             IStoredFileRepository storedFileRepository,
@@ -56,6 +61,7 @@ namespace SCP.StorageFSC.Services
         {
             _tenantRepository = tenantRepository;
             _apiTokenRepository = apiTokenRepository;
+            _apiTokenService = apiTokenService;
             _userRepository = userRepository;
             _tenantFileRepository = tenantFileRepository;
             _storedFileRepository = storedFileRepository;
@@ -414,6 +420,24 @@ namespace SCP.StorageFSC.Services
                 token.IsAdmin);
 
             return MapToken(token);
+        }
+
+        /// <inheritdoc />
+        public async Task<Guid?> GetClientConfigurationTenantGuidAsync(Guid tenantId, Guid tokenId, string apiToken, CancellationToken cancellationToken = default)
+        {
+            var tenant = await _tenantRepository.GetByIdAsync(tenantId, cancellationToken);
+            if (tenant is null || !tenant.IsActive)
+                return null;
+
+            await DemandAdminOrTenantOwnerAsync(tenant, cancellationToken);
+            var token = await _apiTokenRepository.GetByIdAsync(tokenId, cancellationToken);
+            if (token is null || token.TenantId != tenantId || (!IsCurrentUserAdmin() && token.UserId != GetRequiredCurrentUserId()))
+                return null;
+
+            var validation = await _apiTokenService.ValidateAsync(apiToken, cancellationToken);
+            return validation is { Success: true } && validation.TokenId == tokenId && validation.TenantId == tenantId
+                ? tenant.ExternalTenantId
+                : null;
         }
 
         /// <inheritdoc />

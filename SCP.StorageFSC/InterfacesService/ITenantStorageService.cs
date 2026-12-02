@@ -35,6 +35,14 @@ namespace SCP.StorageFSC.InterfacesService
         /// <param name="cancellationToken">Token used to cancel the operation.</param>
         /// <returns>The tenant with owner metadata, or null if the tenant is missing and the caller can query it.</returns>
         Task<TenantDto?> GetTenantByIdAsync(Guid tenantId, CancellationToken cancellationToken = default);
+
+        /// <summary>Checks that the current web user may export the submitted token for the specified tenant.</summary>
+        /// <param name="tenantId">Tenant that owns the token.</param>
+        /// <param name="tokenId">Identifier of the token specified by the route.</param>
+        /// <param name="apiToken">Full secret presented by the caller.</param>
+        /// <param name="cancellationToken">Token used to cancel repository access.</param>
+        /// <returns>The public tenant GUID when export is authorized, otherwise null.</returns>
+        Task<Guid?> GetClientConfigurationTenantGuidAsync(Guid tenantId, Guid tokenId, string apiToken, CancellationToken cancellationToken = default);
         /// <summary>
         /// Finds a tenant by its public identifier and checks administrator or owner access.
         /// </summary>

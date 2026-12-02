@@ -66,6 +66,8 @@ else if (tenant is not null)
             </div>
 
             <dl class="details-grid">
+                <dt>Tenant ID</dt>
+                <dd>@tenant.Id</dd>
                 <dt>Created UTC</dt>
                 <dd>@FormatUtc(tenant.CreatedUtc)</dd>
                 <dt>Updated UTC</dt>
@@ -150,6 +152,18 @@ else if (tenant is not null)
             </RadzenCard>
         }
 
+        @if (exportTokenId.HasValue)
+        {
+            <RadzenCard class="details-panel">
+                <label for="client-config-token">Enter the full API token to download client.conf</label>
+                <input id="client-config-token" type="password" autocomplete="off" maxlength="512" @bind="exportTokenSecret" @bind:event="oninput" />
+                <div class="button-row">
+                    <RadzenButton title="Download client.conf" aria-label="Download client.conf" Icon="download" Click="@ConfirmClientConfigurationAsync" Disabled="@(isBusy || string.IsNullOrWhiteSpace(exportTokenSecret))" />
+                    <RadzenButton title="Cancel download" aria-label="Cancel download" Icon="close" ButtonStyle="ButtonStyle.Light" Click="@CancelClientConfiguration" Disabled="@isBusy" />
+                </div>
+            </RadzenCard>
+        }
+
         @if (tokens?.Count > 0)
         {
             <RadzenDataGrid Data="@tokens" TItem="ApiTokenViewModel" AllowPaging="true" PageSize="10" AllowSorting="true" AllowFiltering="true" FilterMode="FilterMode.Simple" class="app-grid">
@@ -172,17 +186,18 @@ else if (tenant is not null)
                     <RadzenDataGridColumn TItem="ApiTokenViewModel" Title="Last used UTC" Property="LastUsedUtc">
                         <Template Context="tokenItem">@FormatUtc(tokenItem.LastUsedUtc)</Template>
                     </RadzenDataGridColumn>
-                    @if (isAdmin)
-                    {
-                        <RadzenDataGridColumn TItem="ApiTokenViewModel" Filterable="false" Sortable="false" TextAlign="TextAlign.Right" Width="112px">
+                        <RadzenDataGridColumn TItem="ApiTokenViewModel" Filterable="false" Sortable="false" TextAlign="TextAlign.Right" Width="152px">
                             <Template Context="tokenItem">
                                 <div class="button-row">
+                                    <RadzenButton title="Download client.conf" aria-label="Download client.conf" Icon="download" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Disabled="@(isBusy || !tokenItem.IsActive || tokenItem.RevokedUtc.HasValue || (tokenItem.ExpiresUtc is DateTime expiresUtc && expiresUtc <= DateTime.UtcNow))" Click="@(() => BeginClientConfigurationAsync(tokenItem.Id))" />
+                                    @if (isAdmin)
+                                    {
                                     <RadzenButton title="Edit" aria-label="Edit" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@(() => BeginEditToken(tokenItem))" />
                                     <RadzenButton title="Delete" aria-label="Delete" Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@(() => DeleteTokenAsync(tokenItem))" />
+                                    }
                                 </div>
                             </Template>
                         </RadzenDataGridColumn>
-                    }
                 </Columns>
             </RadzenDataGrid>
         }
@@ -208,6 +223,8 @@ else if (tenant is not null)
     private readonly TenantEditorModel tenantEditor = new();
     private readonly ApiTokenEditorModel tokenEditor = new();
     private Guid? editingTokenId;
+    private Guid? exportTokenId;
+    private string exportTokenSecret = string.Empty;
     private CreatedApiTokenViewModel? createdToken;
     private bool showTokenEditor;
     private bool isBusy;
@@ -218,6 +235,9 @@ else if (tenant is not null)
 
     protected override async Task OnParametersSetAsync()
     {
+        CancelClientConfiguration();
+        if (createdToken?.TenantId != TenantId)
+            createdToken = null;
         var authState = await AuthenticationStateTask;
         isAdmin = authState.User.IsInRole("Admin");
         await LoadAsync();
@@ -246,6 +266,54 @@ else if (tenant is not null)
         catch (Exception ex)
         {
             errorMessage = ex.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task BeginClientConfigurationAsync(Guid tokenId)
+    {
+        CancelClientConfiguration();
+        if (createdToken is { } issued && issued.Id == tokenId && issued.TenantId == TenantId)
+        {
+            await DownloadClientConfigurationAsync(tokenId, issued.Token);
+            return;
+        }
+
+        exportTokenId = tokenId;
+    }
+
+    private async Task ConfirmClientConfigurationAsync()
+    {
+        if (exportTokenId is not Guid tokenId || string.IsNullOrWhiteSpace(exportTokenSecret))
+            return;
+
+        var submittedSecret = exportTokenSecret.Trim();
+        exportTokenSecret = string.Empty;
+        await DownloadClientConfigurationAsync(tokenId, submittedSecret);
+    }
+
+    private void CancelClientConfiguration()
+    {
+        exportTokenSecret = string.Empty;
+        exportTokenId = null;
+    }
+
+    private async Task DownloadClientConfigurationAsync(Guid tokenId, string apiToken)
+    {
+        isBusy = true;
+        errorMessage = null;
+        try
+        {
+            var bytes = await ApiClient.DownloadClientConfigurationAsync(TenantId, tokenId, apiToken);
+            await JS.InvokeVoidAsync("fscDownloadClientConfiguration", bytes);
+            CancelClientConfiguration();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Could not download client.conf. Check that the token is active and that you entered the full API token.";
         }
         finally
         {

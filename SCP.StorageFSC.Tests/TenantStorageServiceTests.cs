@@ -415,6 +415,41 @@ public sealed class TenantStorageServiceTests
         Assert.NotEmpty(result.PlainTextToken);
     }
 
+    /// <summary>Verifies that configuration export requires the matching active token and access to its tenant.</summary>
+    [Fact]
+    public async Task GetClientConfigurationTenantGuidAsync_RequiresMatchingActiveTokenAndTenantAccess()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var owner = new User { Id = Guid.CreateVersion7(), Name = "Owner", NormalizedName = "OWNER", PasswordHash = "hash" };
+        await _users.InsertAsync(owner, cancellationToken);
+        var tenant = new Tenant { UserId = owner.Id, Name = "Tenant A", ExternalTenantId = Guid.CreateVersion7(), IsActive = true };
+        await _tenants.InsertAsync(tenant, cancellationToken);
+        var otherTenant = new Tenant { UserId = owner.Id, Name = "Tenant B", ExternalTenantId = Guid.CreateVersion7(), IsActive = true };
+        await _tenants.InsertAsync(otherTenant, cancellationToken);
+        SetCurrentUser(Guid.CreateVersion7(), isAdmin: true);
+        var service = CreateService();
+        var issued = await service.CreateTenantApiTokenAsync(tenant.Id, new CreateTenantApiTokenRequest
+        {
+            Name = "Client key",
+            CanRead = true
+        }, cancellationToken);
+        Assert.NotNull(issued);
+        var tokenId = issued.Token.Id;
+        var secret = issued.PlainTextToken;
+
+        Assert.Null(await service.GetClientConfigurationTenantGuidAsync(otherTenant.Id, tokenId, secret, cancellationToken));
+        SetCurrentUser(owner.Id, isAdmin: false);
+        Assert.Equal(tenant.ExternalTenantId, await service.GetClientConfigurationTenantGuidAsync(tenant.Id, tokenId, secret, cancellationToken));
+        Assert.Null(await service.GetClientConfigurationTenantGuidAsync(tenant.Id, tokenId, "wrong-secret", cancellationToken));
+
+        SetCurrentUser(Guid.CreateVersion7(), isAdmin: false);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.GetClientConfigurationTenantGuidAsync(tenant.Id, tokenId, secret, cancellationToken));
+
+        SetCurrentUser(Guid.CreateVersion7(), isAdmin: true);
+        Assert.True(await service.RevokeApiTokenAsync(tokenId, cancellationToken));
+        Assert.Null(await service.GetClientConfigurationTenantGuidAsync(tenant.Id, tokenId, secret, cancellationToken));
+    }
+
     /// <summary>
     /// Verifies that token deletion scoped to a tenant cannot remove another tenant's token.
     /// </summary>
@@ -811,6 +846,7 @@ public sealed class TenantStorageServiceTests
         return new TenantStorageService(
             _tenants,
             _tokens,
+            new ApiTokenService(_tokens, _users),
             _users,
             _tenantFiles,
             _storedFiles,
@@ -1167,15 +1203,21 @@ public sealed class TenantStorageServiceTests
         }
 
         /// <summary>
-        /// Reports existence for the requested update without modifying the fixture token.
+        /// Revokes the matching token in the fixture.
         /// </summary>
         /// <param name="id">Internal ID of the token.</param>
-        /// <param name="revokedUtc">Timestamp the caller requests. This fake does not update the value.</param>
+        /// <param name="revokedUtc">UTC timestamp recorded for the revocation.</param>
         /// <param name="cancellationToken">Cancellation token supplied by the caller and unused by the in-memory implementation.</param>
         /// <returns>True when the requested token ID exists in the fixture, otherwise false.</returns>
         public Task<bool> RevokeAsync(Guid id, DateTime revokedUtc, CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(_items.Any(item => item.Id == id));
+            var token = _items.FirstOrDefault(item => item.Id == id);
+            if (token is null)
+                return Task.FromResult(false);
+
+            token.IsActive = false;
+            token.RevokedUtc = revokedUtc;
+            return Task.FromResult(true);
         }
 
         /// <summary>

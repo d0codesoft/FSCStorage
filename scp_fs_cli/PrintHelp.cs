@@ -30,6 +30,32 @@ namespace scp_fs_cli
 
             foreach (var operation in managerOperation.Operations)
                 Console.WriteLine($"  {operation.UsageSignature,-18} {operation.Description}");
+
+            Console.WriteLine();
+            Console.WriteLine($$"""
+                Options for upload and status:
+                  --config <path>        JSON file (default: client.config beside the executable)
+
+                Options for upload:
+                  --threads <count>      Parallel multipart uploads (default: 2)
+                  --retries <count>      Retry count (default: 3)
+                  --category <value>    File category
+                  --external-key <key>  External file key
+
+                Example:
+                  {{appName}} upload "C:\data\file.zip" --config "C:\cfg\client.json"
+
+                Example client.json (replace all placeholders):
+                  {
+                    "serviceUrl": "https://IP:PORT",
+                    "apiToken": "<токен доступа>",
+                    "tenantId": "<GUID арендатора>"
+                  }
+
+                Optional JSON field for self-signed servers:
+                  "serverCertificateSha256": "<server certificate SHA-256 fingerprint>"
+                Include "tenantGuid" from the web export when using an admin API token.
+                """);
         }
     }
 }

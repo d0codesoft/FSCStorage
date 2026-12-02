@@ -90,7 +90,17 @@ do not echo the server response body.
 For a private CA or a self-signed installer certificate, verify the certificate or CA
 fingerprint through a trusted channel and install the appropriate trust certificate in
 the client account's trust store on Windows or Linux. The certificate must also match
-the hostname and remain valid; there is no certificate-validation bypass.
+the hostname and remain valid. The file CLI can alternatively pin the exact certificate
+using `serverCertificateSha256` in its JSON configuration. The pin replaces chain trust
+for that certificate and retains hostname and validity checks.
+
+The tenant page can download a server-generated `client.conf` for an active API key.
+Use the download icon next to the key. For an existing key, enter the full token when
+prompted. Treat the downloaded file as a credential and restrict access to it.
+For a self-signed deployment, set `ClientConfiguration__ServiceUrl` to the HTTPS
+base URL users open and `ClientConfiguration__ServerCertificateSha256` to the SHA-256
+fingerprint of that endpoint's certificate. The server includes the pin only for
+downloads requested through the configured base URL. Update the pin on certificate rotation.
 
 SMTP verification messages require STARTTLS (`Authentication:Smtp:EnableSsl=true`).
 Sending fails if TLS is disabled or the SMTP server cannot negotiate STARTTLS. Supply

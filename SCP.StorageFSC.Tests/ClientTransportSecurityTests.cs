@@ -67,6 +67,42 @@ public sealed class ClientTransportSecurityTests
     }
 
     /// <summary>
+    /// Verifies that only the configured certificate permits an otherwise untrusted HTTPS connection.
+    /// </summary>
+    [Fact]
+    public async Task FileClient_TrustsOnlyMatchingCertificatePin()
+    {
+        using var certificate = CreateCertificate();
+        var requests = 0;
+        var tenantGuid = Guid.NewGuid();
+        string? tenantHeader = null;
+        await using var server = await StartServerAsync(certificate, context =>
+        {
+            tenantHeader = context.Request.Headers["X-Tenant-Id"].ToString();
+            Interlocked.Increment(ref requests);
+            context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            return Task.CompletedTask;
+        });
+        var config = new ClientConfig(GetAddress(server), "file-secret", Guid.NewGuid());
+        using var matching = new FscFileStorageClient(config with
+        {
+            TenantGuid = tenantGuid,
+            ServerCertificateSha256 = certificate.GetCertHashString(HashAlgorithmName.SHA256)
+        }) { MaxReadRetries = 0 };
+        using var different = new FscFileStorageClient(config with { ServerCertificateSha256 = new string('0', 64) });
+
+        var rejected = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            different.GetMultipartStatusAsync(Guid.NewGuid(), TestContext.Current.CancellationToken));
+        Assert.IsType<System.Security.Authentication.AuthenticationException>(rejected.InnerException);
+        Assert.Equal(0, requests);
+
+        await Assert.ThrowsAsync<scp_fs_cli.Services.TransferRejectedException>(() =>
+            matching.GetMultipartStatusAsync(Guid.NewGuid(), TestContext.Current.CancellationToken));
+        Assert.Equal(1, requests);
+        Assert.Equal(tenantGuid.ToString(), tenantHeader);
+    }
+
+    /// <summary>
     /// Verifies that an HTTP redirect does not send the upload body or authentication token to the target.
     /// </summary>
     /// <param name="statusCode">Redirect status returned by the original endpoint.</param>

@@ -490,6 +490,18 @@ namespace scp.filestorage.webui.Services
                 ?? [];
         }
 
+        /// <summary>Requests the CLI configuration attachment for a selected tenant token.</summary>
+        /// <param name="tenantId">Tenant that owns the selected token.</param>
+        /// <param name="tokenId">Identifier of the token selected for export.</param>
+        /// <param name="apiToken">Full token supplied to the server over HTTPS.</param>
+        /// <returns>The JSON attachment bytes supplied by the server.</returns>
+        public async Task<byte[]> DownloadClientConfigurationAsync(Guid tenantId, Guid tokenId, string apiToken)
+        {
+            using var response = await _httpClient.PostAsJsonAsync($"ui-api/tenants/{tenantId}/api-tokens/{tokenId}/client-config", new { apiToken });
+            await EnsureSuccessAsync(response, CancellationToken.None);
+            return await response.Content.ReadAsByteArrayAsync();
+        }
+
         /// <summary>Lists files belonging to the selected tenant through the web management endpoint.</summary>
         /// <param name="tenantId">Internal identifier of the tenant involved in the operation.</param>
         /// <param name="cancellationToken">Token used to cancel the operation.</param>
