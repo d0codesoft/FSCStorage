@@ -1,6 +1,6 @@
 # API SCP.StorageFSC
 
-Документ описывает HTTP API сервиса файлового хранилища. Основан на `doc/openapi.txt` и коде контроллеров:
+Документ описывает HTTP API сервиса файлового хранилища. Основан на [описании OpenAPI](openapi.txt) и коде контроллеров:
 
 - `SCP.StorageFSC.Controllers.FileStorageController`
 - `scp.filestorage.Controllers.MultipartController`

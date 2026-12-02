@@ -13,6 +13,8 @@ The service is built with ASP.NET Core and is intended to be easy to run as a sm
 
 See [TLS deployment](docs/transport-security.md) and the [Windows installer guide](installer/README.md) before upgrading or deploying.
 
+[HTTP API reference](docs/api/api.md) and [1C:Enterprise 8 integration examples](docs/1c8) are available in the documentation.
+
 Administrators can set shared upload/download bandwidth and parallel-transfer limits in **Settings**, and view real throughput, queues and health in **Transfers**. See [controls and monitoring](docs/architecture/transfer-monitoring.md) and [client/error behavior](docs/api/file-transfer-clients.md).
 
 ## Core Principles

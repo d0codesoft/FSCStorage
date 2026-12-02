@@ -368,10 +368,10 @@ FodyWeavers.xsd
 # Agent Codex files
 AGENTS.md
 /.codex/
-/doc/fsc.mob.client-plan.md
-/doc/net11-migration.md
-/doc/net11-readiness.md
-/doc/security-review.md
+/docs/fsc.mob.client-plan.md
+/docs/net11-migration.md
+/docs/net11-readiness.md
+/docs/security-review.md
 /docs/file-transfer/progress.md
 /docs/file-transfer/specification.md
 /docs/scodeax-standardization-report.md
