@@ -17,13 +17,16 @@ namespace scp.filestorage.Controllers
     {
         private readonly IFileStorageMultipartService _multipartService;
         private readonly ILogger<MultipartController> _logger;
+        private readonly StreamingFileUploadService? _uploads;
 
         public MultipartController(
             IFileStorageMultipartService multipartService,
-            ILogger<MultipartController> logger)
+            ILogger<MultipartController> logger,
+            StreamingFileUploadService? uploads = null)
         {
             _multipartService = multipartService;
             _logger = logger;
+            _uploads = uploads;
         }
 
         /// <summary>
@@ -51,7 +54,7 @@ namespace scp.filestorage.Controllers
             {
                 return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException and not TransferLimitExceededException and not scp.filestorage.Common.StreamingMultipartException and not BadHttpRequestException)
             {
                 _logger.LogError(ex, "Multipart init failed.");
                 return StatusCode(StatusCodes.Status500InternalServerError, Error("StorageFailed", "Multipart initialization failed."));
@@ -61,62 +64,16 @@ namespace scp.filestorage.Controllers
         [HttpPut("{uploadId:guid}/parts/{partNumber:int}")]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
         [TypeFilter(typeof(MultipartUploadRequestLimitFilter))]
+        [DisableFormValueModelBinding]
         [ProducesResponseType(typeof(UploadMultipartPartResultDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         public async Task<IActionResult> UploadPartByRoute(
             Guid uploadId,
             int partNumber,
-            [FromForm] string? partChecksumSha256,
-            [FromForm(Name = "file")] IFormFile file,
             CancellationToken cancellationToken)
         {
-            if (file is null)
-                return BadRequest(Error("ValidationError", "File is required."));
-
-            if (file.Length <= 0)
-                return BadRequest(Error("ValidationError", "File is empty."));
-
-            try
-            {
-                await using var stream = file.OpenReadStream();
-
-                var request = new UploadMultipartPartRequestDto
-                {
-                    UploadId = uploadId,
-                    PartNumber = partNumber,
-                    Content = stream,
-                    ContentLength = file.Length,
-                    PartChecksumSha256 = partChecksumSha256
-                };
-
-                var result = await _multipartService.UploadPartAsync(request, cancellationToken);
-                return Ok(result);
-            }
-            catch (FileNotFoundException ex)
-            {
-                _logger.LogWarning(ex, "Multipart session not found. UploadId={UploadId}", uploadId);
-                return NotFound(Error("FileNotFound", ex.Message));
-            }
-            catch (ArgumentException ex)
-            {
-                _logger.LogWarning(ex, "Multipart part validation failed. UploadId={UploadId}, PartNumber={PartNumber}", uploadId, partNumber);
-                return BadRequest(Error("ValidationError", ex.Message));
-            }
-            catch (InvalidOperationException ex)
-            {
-                _logger.LogWarning(ex, "Multipart part upload rejected. UploadId={UploadId}, PartNumber={PartNumber}", uploadId, partNumber);
-                return Conflict(Error("Conflict", ex.Message));
-            }
-            catch (TenantAccessDeniedException ex)
-            {
-                return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Multipart part upload failed. UploadId={UploadId}, PartNumber={PartNumber}", uploadId, partNumber);
-                return StatusCode(StatusCodes.Status500InternalServerError, Error("StorageFailed", "Multipart part upload failed."));
-            }
+            return await UploadPartCoreAsync(uploadId, partNumber, cancellationToken);
         }
 
         /// <summary>
@@ -131,36 +88,19 @@ namespace scp.filestorage.Controllers
         [ApiExplorerSettings(IgnoreApi = true)]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
         [TypeFilter(typeof(MultipartUploadRequestLimitFilter))]
+        [DisableFormValueModelBinding]
         [ProducesResponseType(typeof(UploadMultipartPartResultDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public async Task<IActionResult> UploadPart(
-            [FromForm] Guid uploadId,
-            [FromForm] int partNumber,
-            [FromForm] string? partChecksumSha256,
-            [FromForm(Name = "file")] IFormFile file,
-            CancellationToken cancellationToken)
+        public Task<IActionResult> UploadPart(CancellationToken cancellationToken) =>
+            UploadPartCoreAsync(null, null, cancellationToken);
+
+        private async Task<IActionResult> UploadPartCoreAsync(Guid? uploadId, int? partNumber, CancellationToken cancellationToken)
         {
-            if (file is null)
-                return BadRequest(Error("ValidationError", "File is required."));
-
-            if (file.Length <= 0)
-                return BadRequest(Error("ValidationError", "File is empty."));
-
             try
             {
-                await using var stream = file.OpenReadStream();
-
-                var request = new UploadMultipartPartRequestDto
-                {
-                    UploadId = uploadId,
-                    PartNumber = partNumber,
-                    Content = stream,
-                    ContentLength = file.Length,
-                    PartChecksumSha256 = partChecksumSha256
-                };
-
-                var result = await _multipartService.UploadPartAsync(request, cancellationToken);
+                var result = await (_uploads ?? throw new InvalidOperationException("Streaming upload service is unavailable."))
+                    .UploadPartAsync(Request, uploadId, partNumber, cancellationToken);
                 return Ok(result);
             }
             catch (FileNotFoundException ex)
@@ -182,7 +122,7 @@ namespace scp.filestorage.Controllers
             {
                 return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException and not TransferLimitExceededException and not scp.filestorage.Common.StreamingMultipartException and not BadHttpRequestException)
             {
                 _logger.LogError(ex, "Multipart part upload failed. UploadId={UploadId}, PartNumber={PartNumber}", uploadId, partNumber);
                 return StatusCode(StatusCodes.Status500InternalServerError, Error("StorageFailed", "Multipart part upload failed."));
@@ -212,7 +152,7 @@ namespace scp.filestorage.Controllers
             {
                 return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException and not TransferLimitExceededException and not scp.filestorage.Common.StreamingMultipartException and not BadHttpRequestException)
             {
                 _logger.LogError(ex, "Failed to get multipart status. UploadId={UploadId}", uploadId);
                 return StatusCode(StatusCodes.Status500InternalServerError, Error("DatabaseFailed", "Failed to get multipart upload status."));
@@ -252,7 +192,7 @@ namespace scp.filestorage.Controllers
             {
                 return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException and not TransferLimitExceededException and not scp.filestorage.Common.StreamingMultipartException and not BadHttpRequestException)
             {
                 _logger.LogError(ex, "Multipart complete failed. UploadId={UploadId}", request.UploadId);
                 return StatusCode(StatusCodes.Status500InternalServerError, Error("StorageFailed", "Multipart complete failed."));
@@ -299,7 +239,7 @@ namespace scp.filestorage.Controllers
             {
                 return StatusCode(StatusCodes.Status403Forbidden, Error("AccessDenied", ex.Message));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException and not TransferLimitExceededException and not scp.filestorage.Common.StreamingMultipartException and not BadHttpRequestException)
             {
                 _logger.LogError(ex, "Multipart abort failed. UploadId={UploadId}", uploadId);
                 return StatusCode(StatusCodes.Status500InternalServerError, Error("StorageFailed", "Multipart abort failed."));

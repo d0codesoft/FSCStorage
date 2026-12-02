@@ -6,6 +6,7 @@ using SCP.StorageFSC.Data.Dto;
 using SCP.StorageFSC.InterfacesService;
 using SCP.StorageFSC.Security;
 using SCP.StorageFSC.SecurityPermission;
+using SCP.StorageFSC.Services;
 
 namespace SCP.StorageFSC.Controllers
 {
@@ -17,14 +18,20 @@ namespace SCP.StorageFSC.Controllers
     {
         private readonly IFileStorageService _fileStorageService;
         private readonly ILogger<FileStorageController> _logger;
+        private readonly StreamingFileUploadService _uploads;
+        private readonly FileTransferLimiter _limiter;
         
 
         public FileStorageController(
             IFileStorageService fileStorageService,
-            ILogger<FileStorageController> logger)
+            ILogger<FileStorageController> logger,
+            StreamingFileUploadService uploads,
+            FileTransferLimiter limiter)
         {
             _fileStorageService = fileStorageService;
             _logger = logger;
+            _uploads = uploads;
+            _limiter = limiter;
         }
 
         /// <summary>
@@ -34,33 +41,10 @@ namespace SCP.StorageFSC.Controllers
         [TypeFilter(typeof(FileUploadAuthorizationFilter))]
         [TenantAccess(TenantAccessMode.Authenticated, TenantPermission.Write)]
         [RequestSizeLimit(FileUploadLimits.FormRequestBytes)]
-        [RequestFormLimits(MultipartBodyLengthLimit = FileUploadLimits.SingleFileBytes)]
-        public async Task<IActionResult> Upload(
-            [FromForm(Name = "file")] IFormFile? file,
-            [FromForm] string? category,
-            [FromForm] string? externalKey,
-            CancellationToken cancellationToken)
+        [DisableFormValueModelBinding]
+        public async Task<IActionResult> Upload(CancellationToken cancellationToken)
         {
-            if (file == null || file.Length == 0)
-                return BadRequest(Error("ValidationError", "File is required."));
-
-            if (file.Length > FileUploadLimits.SingleFileBytes)
-                return StatusCode(StatusCodes.Status413PayloadTooLarge, Error("FileTooLarge", "Use multipart upload for files larger than 128 MiB."));
-
-            await using var stream = file.OpenReadStream();
-
-            var request = new SaveFileRequest
-            {
-                FileName = file.FileName,
-                Category = category,
-                ExternalKey = externalKey,
-                ContentType = file.ContentType,
-                Content = stream
-            };
-
-            var result = await _fileStorageService.SaveFileAsync(
-                request,
-                cancellationToken);
+            var result = await _uploads.UploadAsync(Request, cancellationToken);
 
             if (result.Success)
             {
@@ -116,17 +100,14 @@ namespace SCP.StorageFSC.Controllers
             Guid fileGuid,
             CancellationToken cancellationToken)
         {
-            var result = await _fileStorageService.OpenReadAsync(
+            var result = await _fileStorageService.OpenReadForHttpAsync(
                 fileGuid,
                 cancellationToken);
 
             if (result == null)
                 return NotFound(Error("FileNotFound", "File was not found."));
 
-            return File(
-                result.Content,
-                result.File.ContentType ?? "application/octet-stream",
-                result.File.FileName);
+            return new TransferDownloadResult(result, _limiter);
         }
 
         /// <summary>

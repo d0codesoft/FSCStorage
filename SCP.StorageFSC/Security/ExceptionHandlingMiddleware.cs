@@ -1,6 +1,7 @@
 using SCP.StorageFSC.Data;
 using SCP.StorageFSC.Data.Dto;
 using SCP.StorageFSC.Services;
+using scp.filestorage.Common;
 
 namespace SCP.StorageFSC.Security
 {
@@ -30,6 +31,16 @@ namespace SCP.StorageFSC.Security
                 {
                     context.Response.StatusCode = 499;
                 }
+            }
+            catch (TransferLimitExceededException ex)
+            {
+                var direction = ex.Direction == TransferDirection.Upload ? "Upload" : "Download";
+                var code = ex.Reason == "concurrency" ? direction + "ConcurrencyLimitExceeded" : direction + "CapacityExceeded";
+                await WriteProblemDetailsAsync(context, StatusCodes.Status429TooManyRequests, code, "Transfer capacity is occupied. Try again later.");
+            }
+            catch (StreamingMultipartException ex)
+            {
+                await WriteProblemDetailsAsync(context, ex.StatusCode, ex.StatusCode == 413 ? "FileTooLarge" : "ValidationError", ex.Message);
             }
             catch (TenantAccessDeniedException ex)
             {
@@ -71,7 +82,10 @@ namespace SCP.StorageFSC.Security
             string message)
         {
             if (context.Response.HasStarted)
+            {
+                context.Abort();
                 return;
+            }
 
             context.Response.Clear();
             context.Response.StatusCode = statusCode;

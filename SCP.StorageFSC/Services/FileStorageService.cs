@@ -8,6 +8,7 @@ using SCP.StorageFSC.InterfacesService;
 using SCP.StorageFSC.Security;
 using SCP.StorageFSC.SecurityPermission;
 using System.Security.Cryptography;
+using System.Buffers;
 
 namespace SCP.StorageFSC.Services
 {
@@ -106,6 +107,7 @@ namespace SCP.StorageFSC.Services
                 await SaveToTempAsync(
                     request.Content,
                     tempPath,
+                    request.IsHttpTransferControlled,
                     cancellationToken);
 
                 var storedFile = await StoreTemporaryFileAsync(
@@ -169,6 +171,11 @@ namespace SCP.StorageFSC.Services
                 return SaveFileResult.Fail(SaveFileStatus.ValidationError, "validation.file_too_large", "Use multipart upload for files larger than 128 MiB.");
             }
             catch (OperationCanceledException)
+            {
+                TryDeleteFile(tempPath);
+                throw;
+            }
+            catch (TransferLimitExceededException)
             {
                 TryDeleteFile(tempPath);
                 throw;
@@ -348,9 +355,16 @@ namespace SCP.StorageFSC.Services
             return result;
         }
 
-        public async Task<FileContentResult?> OpenReadAsync(
+        public Task<FileContentResult?> OpenReadAsync(Guid fileGuid, CancellationToken cancellationToken = default) =>
+            OpenReadCoreAsync(fileGuid, true, cancellationToken);
+
+        public Task<FileContentResult?> OpenReadForHttpAsync(Guid fileGuid, CancellationToken cancellationToken = default) =>
+            OpenReadCoreAsync(fileGuid, false, cancellationToken);
+
+        private async Task<FileContentResult?> OpenReadCoreAsync(
             Guid fileGuid,
-            CancellationToken cancellationToken = default)
+            bool controlTransfer,
+            CancellationToken cancellationToken)
         {
             _tenantAuthorizationService.DemandPermission(TenantPermission.Read);
 
@@ -383,7 +397,7 @@ namespace SCP.StorageFSC.Services
                 return null;
             }
 
-            var slot = await _transferLimiter.AcquireDownloadSlotAsync(cancellationToken);
+            var slot = controlTransfer ? await _transferLimiter.AcquireDownloadSlotAsync(cancellationToken) : null;
             Stream stream;
 
             try
@@ -398,14 +412,14 @@ namespace SCP.StorageFSC.Services
             }
             catch
             {
-                await slot.DisposeAsync();
+                if (slot is not null) await slot.DisposeAsync();
                 throw;
             }
 
             return new FileContentResult
             {
                 File = Map(tenantFile, storedFile),
-                Content = new RateLimitedReadStream(stream, _transferLimiter, slot)
+                Content = slot is null ? stream : new RateLimitedReadStream(stream, _transferLimiter, slot)
             };
         }
 
@@ -602,23 +616,25 @@ namespace SCP.StorageFSC.Services
         private async Task SaveToTempAsync(
                 Stream input,
                 string tempPath,
+                bool isHttpTransferControlled,
                 CancellationToken cancellationToken)
         {
-            var buffer = new byte[1024 * 1024]; // 1 MB лучше для больших файлов
-            await using var slot = await _transferLimiter.AcquireUploadSlotAsync(cancellationToken);
-
-            await using (var output = new FileStream(
+            await using var slot = isHttpTransferControlled ? null : await _transferLimiter.AcquireUploadSlotAsync(cancellationToken);
+            var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+            var controlledInput = isHttpTransferControlled ? input : new TransferRequestBodyStream(input, _transferLimiter);
+            try
+            {
+            await using var output = new FileStream(
                 tempPath,
                 FileMode.CreateNew,
                 FileAccess.Write,
                 FileShare.None,
-                bufferSize: buffer.Length,
-                useAsync: true))
-            {
+                bufferSize: 64 * 1024,
+                useAsync: true);
                 long written = 0;
                 while (true)
                 {
-                    var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
+                    var read = await controlledInput.ReadAsync(buffer.AsMemory(0, 64 * 1024), cancellationToken);
                     if (read == 0)
                         break;
 
@@ -628,12 +644,22 @@ namespace SCP.StorageFSC.Services
 
                     var chunk = buffer.AsMemory(0, read);
 
-                    await _transferLimiter.WaitUploadSpeedAsync(read, cancellationToken);
                     await output.WriteAsync(chunk, cancellationToken);
                 }
 
                 await output.FlushAsync(cancellationToken);
             }
+            catch (OperationCanceledException)
+            {
+                if (slot is TransferLease lease) lease.SetOutcome(TransferOutcome.Cancelled);
+                throw;
+            }
+            catch
+            {
+                if (slot is TransferLease lease) lease.SetOutcome(TransferOutcome.Failed);
+                throw;
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
         }
 
         private static async Task<(string Sha256, string Crc32, long FileSize)> CalculateFileHashesAsync(

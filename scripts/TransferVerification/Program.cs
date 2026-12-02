@@ -106,6 +106,16 @@ try
     client.DefaultRequestHeaders.Add("X-Api-Key", key);
     client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantGuid.ToString());
 
+    if (args.Contains("--p1"))
+    {
+        await NetworkVerification.RunP1Async(client, key, tenantId, tenantGuid, hash, root, storageRoot, process, cancellationToken);
+        return;
+    }
+    if (args.Contains("--verify"))
+    {
+        await NetworkVerification.RunAsync(client, key, tenantId, tenantGuid, hash, root, storageRoot, process, cancellationToken);
+        return;
+    }
     var results = new List<object>();
     long peakWorkingSet=0, peakPrivate=0, peakTemp=0, peakTempFiles=0;
     using var monitorStop = new CancellationTokenSource();

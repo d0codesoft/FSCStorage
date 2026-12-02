@@ -6,7 +6,7 @@ using SCP.StorageFSC.SecurityPermission;
 
 namespace SCP.StorageFSC.Services;
 
-// Resource filters run before model binding, so IFormFile buffering is bounded too.
+// Resource filters authorize and cap HTTP bodies before any application reads.
 public sealed class MultipartUploadRequestLimitFilter(SystemSettingsRuntimeOptions options, ITenantAuthorizationService authorizationService) : IAsyncResourceFilter
 {
     public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
@@ -28,14 +28,6 @@ public sealed class MultipartUploadRequestLimitFilter(SystemSettingsRuntimeOptio
         if (bodyLimit is { IsReadOnly: false })
             bodyLimit.MaxRequestBodySize = maxRequestSize;
 
-        context.HttpContext.Features.Set<IFormFeature>(new FormFeature(request, new FormOptions
-        {
-            MultipartBodyLengthLimit = maxPartSize,
-            ValueLengthLimit = 4096,
-            ValueCountLimit = 8,
-            MultipartHeadersLengthLimit = 16 * 1024,
-            MemoryBufferThreshold = 64 * 1024
-        }));
         await next();
     }
 }

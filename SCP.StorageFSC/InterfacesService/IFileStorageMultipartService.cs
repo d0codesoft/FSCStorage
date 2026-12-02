@@ -4,6 +4,8 @@ namespace scp.filestorage.InterfacesService
 {
     public interface IFileStorageMultipartService
     {
+        Task<long> ValidatePartUploadAsync(Guid uploadId, int partNumber, CancellationToken cancellationToken = default);
+
         Task<InitMultipartUploadResultDto> InitAsync(
             InitMultipartUploadRequestDto request,
             CancellationToken cancellationToken = default);

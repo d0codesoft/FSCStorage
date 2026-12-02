@@ -112,6 +112,7 @@ builder.Services.AddScoped<ITenantFileRepository, TenantFileRepository>();
 builder.Services.AddScoped<ITenantStorageService, TenantStorageService>();
 builder.Services.AddScoped<IUserStorageService, UserStorageService>();
 builder.Services.AddScoped<IFileStorageService, FileStorageService>();
+builder.Services.AddScoped<StreamingFileUploadService>();
 builder.Services.AddScoped<IMultipartUploadSessionRepository, MultipartUploadSessionRepository>();
 builder.Services.AddScoped<IMultipartUploadPartRepository, MultipartUploadPartRepository>();
 builder.Services.AddScoped<IBackgroundTaskRepository, BackgroundTaskRepository>();
@@ -147,7 +148,7 @@ builder.Services.Configure<FileStorageCleanupOptions>(
     builder.Configuration.GetSection("FileStorageCleanup"));
 
 builder.Services.AddSingleton<SystemSettingsRuntimeOptions>();
-builder.Services.AddSingleton(new FileTransferLimiter(
+builder.Services.AddSingleton(_ => new FileTransferLimiter(
     maxConcurrentUploads: 4,
     maxConcurrentDownloads: 20,
     uploadBytesPerSecond: 50L * 1024 * 1024,

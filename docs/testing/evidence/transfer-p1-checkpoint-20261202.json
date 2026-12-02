@@ -1,0 +1,140 @@
+{
+  "timestampUtc": "2026-12-02T07:27:09.8256952Z",
+  "checks": [
+    {
+      "name": "single-upload-512KiB",
+      "passed": true,
+      "seconds": 17.4088838
+    },
+    {
+      "name": "single-download-512KiB",
+      "passed": true,
+      "seconds": 15.9544463
+    },
+    {
+      "name": "single-upload-5MiB",
+      "passed": true,
+      "seconds": 6.778339
+    },
+    {
+      "name": "four-upload-aggregate",
+      "passed": true,
+      "seconds": 6.4907232
+    },
+    {
+      "name": "four-download-aggregate",
+      "passed": true,
+      "seconds": 12.8324989
+    },
+    {
+      "name": "raw-headers-rejected-before-body-and-identical-settings-preserve-lease",
+      "passed": true,
+      "seconds": 7.1676307
+    },
+    {
+      "name": "chunked-metadata-before-file",
+      "passed": true,
+      "seconds": 0.0814831
+    },
+    {
+      "name": "https-http2-integrity",
+      "passed": true,
+      "seconds": 2.2264163
+    },
+    {
+      "name": "malformed-body400-no-file-record",
+      "passed": true,
+      "seconds": 0.0281051
+    },
+    {
+      "name": "declared-oversize413-no-body",
+      "passed": true,
+      "seconds": 2.0493681
+    },
+    {
+      "name": "resumable-parallel-part-budget-and-merge-integrity",
+      "passed": true,
+      "seconds": 2.280011
+    }
+  ],
+  "measurements": [
+    {
+      "name": "single-upload-low",
+      "configuredBytesPerSecond": 524288,
+      "concurrency": 1,
+      "payloadBytes": 8388608,
+      "seconds": 17.4079149,
+      "clientPayloadBytesPerSecond": 481884.70866203506,
+      "protocol": "HTTPS HTTP/1.1",
+      "schedulerGrantedBytes": null,
+      "applicationBodyBytes": null
+    },
+    {
+      "name": "single-download-low",
+      "configuredBytesPerSecond": 524288,
+      "concurrency": 1,
+      "payloadBytes": 8388608,
+      "seconds": 15.9542608,
+      "clientPayloadBytesPerSecond": 525791.0789574155,
+      "protocol": "HTTPS HTTP/1.1",
+      "schedulerGrantedBytes": null,
+      "applicationBodyBytes": null
+    },
+    {
+      "name": "single-upload-high",
+      "configuredBytesPerSecond": 5242880,
+      "concurrency": 1,
+      "payloadBytes": 33554432,
+      "seconds": 6.7781819,
+      "clientPayloadBytesPerSecond": 4950358.738528395,
+      "protocol": "HTTPS HTTP/1.1",
+      "schedulerGrantedBytes": null,
+      "applicationBodyBytes": null
+    },
+    {
+      "name": "four-uploads",
+      "configuredBytesPerSecond": 5242880,
+      "concurrency": 4,
+      "payloadBytes": 33554432,
+      "seconds": 6.4905497,
+      "clientPayloadBytesPerSecond": 5169736.547892084,
+      "protocol": "HTTPS HTTP/1.1",
+      "schedulerGrantedBytes": null,
+      "applicationBodyBytes": null
+    },
+    {
+      "name": "four-downloads",
+      "configuredBytesPerSecond": 10485760,
+      "concurrency": 4,
+      "payloadBytes": 134217728,
+      "seconds": 12.8323374,
+      "clientPayloadBytesPerSecond": 10459335.958544856,
+      "protocol": "HTTPS HTTP/1.1",
+      "schedulerGrantedBytes": null,
+      "applicationBodyBytes": null
+    },
+    {
+      "name": "parallel-multipart-parts",
+      "configuredBytesPerSecond": 5242880,
+      "concurrency": 2,
+      "payloadBytes": 10485760,
+      "seconds": 1.9895721,
+      "clientPayloadBytesPerSecond": 5270359.3903432805,
+      "protocol": "HTTPS HTTP/1.1",
+      "schedulerGrantedBytes": null,
+      "applicationBodyBytes": null
+    }
+  ],
+  "resources": {
+    "peakWorkingSet": 148721664,
+    "peakPrivate": 68354048,
+    "peakAspNetTemp": 0,
+    "peakApplicationTemp": 33554432
+  },
+  "failures": [],
+  "limitations": [
+    "Direct Windows Kestrel pinned HTTPS only. Physical wire/disk I/O and managed allocation counters unavailable.",
+    "This P1 checkpoint predates the administrative metrics/settings endpoint; scheduler grants and application body counters unavailable, so throughput is client payload per complete operation elapsed.",
+    "TLS/socket buffers are not interpreted as application consumption; admission proof withholds the entire second request body and requires429 from headers alone."
+  ]
+}

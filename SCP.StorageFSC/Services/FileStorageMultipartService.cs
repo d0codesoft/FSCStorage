@@ -134,6 +134,18 @@ namespace scp.filestorage.Services
             };
         }
 
+        public async Task<long> ValidatePartUploadAsync(Guid uploadId, int partNumber, CancellationToken cancellationToken = default)
+        {
+            _authorizationService.DemandPermission(TenantPermission.Write);
+            using var sessionLock = await MultipartUploadSynchronization.AcquireAsync(uploadId, cancellationToken);
+            var session = await _sessionRepository.GetByUploadIdAsync(uploadId, cancellationToken)
+                ?? throw new FileNotFoundException("Multipart session was not found.");
+            await _authorizationService.DemandAdminOrSameTenantAsync(session.TenantId, cancellationToken);
+            EnsureSessionCanAcceptParts(session);
+            if (partNumber < 1 || partNumber > session.TotalParts) throw new ArgumentOutOfRangeException(nameof(partNumber));
+            return GetExpectedPartSize(session, partNumber);
+        }
+
         public async Task<UploadMultipartPartResultDto> UploadPartAsync(
             UploadMultipartPartRequestDto request,
             CancellationToken cancellationToken = default)
@@ -175,7 +187,8 @@ namespace scp.filestorage.Services
             var offset = (long)(request.PartNumber - 1) * session.PartSize;
 
             var uploadedAtUtc = DateTime.UtcNow;
-            await using var slot = await _transferLimiter.AcquireUploadSlotAsync(cancellationToken);
+            await using var slot = request.IsHttpTransferControlled ? null : await _transferLimiter.AcquireUploadSlotAsync(cancellationToken);
+            var controlledInput = request.IsHttpTransferControlled ? request.Content : new TransferRequestBodyStream(request.Content, _transferLimiter);
             var stagingPath = partPath + $".{Guid.NewGuid():N}.tmp";
             string checksum;
             try
@@ -191,13 +204,12 @@ namespace scp.filestorage.Services
                     {
                         // Read at most one byte beyond the boundary, then reject before writing it.
                         var readSize = (int)Math.Min(buffer.Length, expectedPartSize - written >= buffer.Length ? buffer.Length : expectedPartSize - written + 1);
-                        var read = await request.Content.ReadAsync(buffer.AsMemory(0, readSize), cancellationToken);
+                        var read = await controlledInput.ReadAsync(buffer.AsMemory(0, readSize), cancellationToken);
                         if (read == 0)
                             break;
                         if (read > expectedPartSize - written)
                             throw new InvalidOperationException("Part stream exceeds its declared length.");
 
-                        await _transferLimiter.WaitUploadSpeedAsync(read, cancellationToken);
                         await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                         sha256.AppendData(buffer, 0, read);
                         written += read;

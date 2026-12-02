@@ -8,6 +8,10 @@ namespace SCP.StorageFSC.InterfacesService
     /// </summary>
     public interface IFileStorageService
     {
+        // HTTP response writes are controlled by the result executor. Other callers retain
+        // explicitly controlled OpenReadAsync streaming.
+        Task<FileContentResult?> OpenReadForHttpAsync(Guid fileGuid, CancellationToken cancellationToken = default) => OpenReadAsync(fileGuid, cancellationToken);
+
         /// <summary>
         /// Saves a file using the specified request parameters.
         /// </summary>
