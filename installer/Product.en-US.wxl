@@ -1,6 +1,7 @@
 <WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="en-US">
   <String Id="ProductName" Value="FSC Storage Service" />
   <String Id="DowngradeErrorMessage" Value="A newer version of FSC Storage Service is already installed." />
+  <String Id="SameVersionErrorMessage" Value="This version of FSC Storage Service is already installed. Use the installed package for maintenance or choose a newer version to upgrade." />
   <String Id="AdminPrivilegesRequiredMessage" Value="Administrator privileges are required to install FSC Storage Service." />
   <String Id="ServiceDescription" Value="Simple File Storage Service" />
   <String Id="WelcomeDlgDescription" Value="This wizard will install FSC Storage Service: file storage with an HTTP API, background maintenance tasks, and an administrative CLI utility. Click Next to continue the installation." />

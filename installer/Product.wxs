@@ -1,3 +1,4 @@
+<?define ProductUpgradeCode = "{2F26E8C4-7D37-48F8-9635-45683C7D53E5}" ?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
@@ -5,14 +6,17 @@
 	  Name="!(loc.ProductName)"
 	  Manufacturer="SCP"
 	  Version="$(var.ProductVersion)"
-	  UpgradeCode="{2F26E8C4-7D37-48F8-9635-45683C7D53E5}"
+	  UpgradeCode="$(var.ProductUpgradeCode)"
 	  Codepage="65001"
 	  Scope="perMachine">
 
-		<!-- Dev builds often reuse ProductVersion, so same-version MSI builds must replace older ProductCodes instead of adding ARP entries. -->
-		<MajorUpgrade
-		  DowngradeErrorMessage="!(loc.DowngradeErrorMessage)"
-		  AllowSameVersionUpgrades="yes" />
+		<MajorUpgrade DowngradeErrorMessage="!(loc.DowngradeErrorMessage)" />
+		<Upgrade Id="$(var.ProductUpgradeCode)">
+			<UpgradeVersion Minimum="$(var.ProductVersion)" IncludeMinimum="yes"
+			  Maximum="$(var.ProductVersion)" IncludeMaximum="yes"
+			  OnlyDetect="yes" Property="FSC_SAME_VERSION_FOUND" />
+		</Upgrade>
+		<Launch Condition="Installed OR NOT FSC_SAME_VERSION_FOUND" Message="!(loc.SameVersionErrorMessage)" />
 		<MediaTemplate EmbedCab="yes" />
 		<Launch Condition="Privileged" Message="!(loc.AdminPrivilegesRequiredMessage)" />
 

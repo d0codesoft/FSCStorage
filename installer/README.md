@@ -52,6 +52,8 @@ The installer UI is localized in English and Ukrainian and uses the standard flo
 
 Before upgrading, back up the data directory and `appsettings.json`. Keep the SQLite database, stored files, and Data Protection keys together. Stop the service before restoring a backup.
 
+Increase one of the first three `ProductVersion` fields to publish an upgrade. For maintenance, use the installed package. A different MSI with the same version, including the other language, is blocked to prevent a second installation.
+
 - Install directory: `C:\Program Files\FSCStorage`
 - Service name: `fsc-storage`
 - Display name: `FSC Storage Service`

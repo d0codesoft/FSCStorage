@@ -44,8 +44,12 @@
 		</Component>
 
 		<ComponentGroup Id="PublishedFiles" Directory="INSTALLFOLDER">
+			<Component Id="SqliteNativeComponent" Guid="*">
+				<File Source="$(var.PublishDir)\e_sqlite3.dll" DefaultLanguage="0" KeyPath="yes" />
+			</Component>
 			<Files Include="$(var.PublishDir)\**">
 				<Exclude Files="$(var.PublishDir)\appsettings.json" />
+				<Exclude Files="$(var.PublishDir)\e_sqlite3.dll" />
 				<Exclude Files="$(var.PublishDir)\scp.filestorage.exe" />
 				<Exclude Files="$(var.PublishDir)\FSCStorage.InstallerTool.exe" />
 			</Files>

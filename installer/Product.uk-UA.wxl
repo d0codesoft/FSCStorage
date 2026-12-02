@@ -1,6 +1,7 @@
 <WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="uk-UA">
   <String Id="ProductName" Value="FSC Storage Service" />
   <String Id="DowngradeErrorMessage" Value="Новішу версію FSC Storage Service уже встановлено." />
+  <String Id="SameVersionErrorMessage" Value="Цю версію FSC Storage Service уже встановлено. Для обслуговування скористайтеся встановленим пакетом, а для оновлення виберіть новішу версію." />
   <String Id="AdminPrivilegesRequiredMessage" Value="Для встановлення FSC Storage Service потрібні права адміністратора." />
   <String Id="ServiceDescription" Value="Простий сервіс файлового сховища" />
   <String Id="WelcomeDlgDescription" Value="Цей майстер інсталює FSC Storage Service: файлове сховище з HTTP API, фоновими завданнями обслуговування та адміністративною CLI-утилітою. Натисніть Далі, щоб продовжити інсталяцію." />

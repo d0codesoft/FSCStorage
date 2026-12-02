@@ -10,6 +10,8 @@
     <PublishRuntime Condition="'$(PublishRuntime)' == ''">win-x64</PublishRuntime>
     <PublishOutput>$(MSBuildThisFileDirectory)obj\payload\$(Configuration)\$(PublishRuntime)</PublishOutput>
     <DefineConstants>ProductVersion=$(ProductVersion);PublishDir=$(PublishOutput)</DefineConstants>
+    <!-- SQLite's third-party DLL has no language resource. Its explicit neutral language is intentional. -->
+    <SuppressSpecificWarnings>$(SuppressSpecificWarnings);1101</SuppressSpecificWarnings>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="WixToolset.UI.wixext" Version="7.0.1" />
